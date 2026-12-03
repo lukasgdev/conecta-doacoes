@@ -13,39 +13,62 @@
         <ul class="mensagem erro" role="alert" {{erros-visivel}}>{{erros}}</ul>
         <form method="post" action="/cadastro">
             <input type="hidden" name="token" value="{{token}}">
-            <label for="tipo">Tipo de conta</label>
+            <label for="tipo">Tipo de conta <span aria-hidden="true">*</span></label>
             <select id="tipo" name="tipo" required>
                 <option value="DOADOR">Doador</option>
                 <option value="BENEFICIARIO" {{beneficiario-selecionado}}>Beneficiário</option>
             </select>
-            <label for="nome">Nome completo</label>
-            <input id="nome" name="nome" value="{{nome}}" autocomplete="name" maxlength="150" required>
-            <label for="email">E-mail</label>
-            <input type="email" id="email" name="email" value="{{email}}" autocomplete="email" maxlength="254" required>
-            <label for="telefone">Número de telefone com DDD</label>
-            <input type="tel" id="telefone" name="telefone" value="{{telefone}}" autocomplete="tel" maxlength="30" required>
-            <label for="logradouro">Logradouro</label>
-            <input id="logradouro" name="logradouro" value="{{logradouro}}" autocomplete="address-line1" maxlength="200" required>
-            <label for="numero">Número (ou S/N)</label>
-            <input id="numero" name="numero" value="{{numero}}" maxlength="20" required>
+            <label for="nome">Nome completo <span aria-hidden="true">*</span></label>
+            <input id="nome" name="nome" placeholder="Ex.: Ana Souza" value="{{nome}}" autocomplete="name" maxlength="150" required>
+            <label for="email">E-mail <span aria-hidden="true">*</span></label>
+            <input type="email" id="email" name="email" placeholder="Ex.: ana@exemplo.com" value="{{email}}" autocomplete="email" maxlength="254" required>
+            <label for="telefone">Número de telefone com DDD <span aria-hidden="true">*</span></label>
+            <input type="tel" id="telefone" name="telefone" placeholder="Ex.: (11) 91234-5678" value="{{telefone}}" autocomplete="tel" maxlength="30" required>
+            <label for="logradouro">Logradouro <span aria-hidden="true">*</span></label>
+            <input id="logradouro" name="logradouro" placeholder="Ex.: Rua das Flores" value="{{logradouro}}" autocomplete="address-line1" maxlength="200" required>
+            <label for="numero">Número (ou S/N) <span aria-hidden="true">*</span></label>
+            <input id="numero" name="numero" placeholder="Ex.: 123 ou S/N" value="{{numero}}" maxlength="20" required>
             <label for="complemento">Complemento (opcional)</label>
-            <input id="complemento" name="complemento" value="{{complemento}}" autocomplete="address-line2" maxlength="120">
-            <label for="bairro">Bairro</label>
-            <input id="bairro" name="bairro" value="{{bairro}}" autocomplete="address-level3" maxlength="120" required>
-            <label for="cep">CEP</label>
-            <input id="cep" name="cep" value="{{cep}}" autocomplete="postal-code" inputmode="numeric"
+            <input id="complemento" name="complemento" placeholder="Ex.: apartamento 42" value="{{complemento}}" autocomplete="address-line2" maxlength="120">
+            <label for="bairro">Bairro <span aria-hidden="true">*</span></label>
+            <input id="bairro" name="bairro" placeholder="Ex.: Centro" value="{{bairro}}" autocomplete="address-level3" maxlength="120" required>
+            <label for="cep">CEP <span aria-hidden="true">*</span></label>
+            <input id="cep" name="cep" placeholder="Ex.: 01001-000" value="{{cep}}" autocomplete="postal-code" inputmode="numeric"
                    maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" required>
-            <label for="municipio">Município</label>
-            <input id="municipio" name="municipio" value="{{municipio}}" autocomplete="address-level2" maxlength="120" required>
-            <label for="estado">UF</label>
-            <input id="estado" name="estado" value="{{estado}}" autocomplete="address-level1" maxlength="2" required>
-            <label for="senha">Senha</label>
-            <input type="password" id="senha" name="senha" autocomplete="new-password"
+            <label for="estado">UF <span aria-hidden="true">*</span></label>
+            <select id="estado" name="estado" autocomplete="address-level1" required>
+                <option value="">Selecione a UF</option>
+                {{ufs}}
+            </select>
+            <label for="municipio">Município <span aria-hidden="true">*</span></label>
+            <select id="municipio" name="municipio" autocomplete="address-level2" data-anterior="{{municipio}}" required disabled>
+                <option value="">Selecione primeiro a UF</option>
+            </select>
+            <template id="localidades"><select>{{municipios}}</select></template>
+            <label for="senha">Senha <span aria-hidden="true">*</span></label>
+            <input type="password" id="senha" name="senha" placeholder="Crie uma senha de 8 a 128 caracteres" autocomplete="new-password"
                    minlength="8" maxlength="128" aria-describedby="instrucao-senha" required>
             <p id="instrucao-senha" class="instrucao">Use de 8 a 128 caracteres.</p>
             <button type="submit">Criar conta</button>
         </form>
         <p>Já tem conta? <a href="/entrar">Entre com seu e-mail</a>.</p>
     </main>
+    <script>
+        const estado = document.querySelector('#estado');
+        const municipio = document.querySelector('#municipio');
+        const grupos = document.querySelector('#localidades').content.querySelector('select');
+        function listarMunicipios(anterior) {
+            const grupo = Array.from(grupos.children).find(item => item.label === estado.value);
+            municipio.replaceChildren(new Option(grupo ? 'Selecione o município' : 'Selecione primeiro a UF', ''));
+            municipio.disabled = !grupo;
+            if (grupo) {
+                for (const opcao of grupo.children) municipio.append(opcao.cloneNode(true));
+                municipio.value = anterior;
+                if (municipio.selectedIndex < 0) municipio.selectedIndex = 0;
+            }
+        }
+        estado.addEventListener('change', () => listarMunicipios(''));
+        listarMunicipios(municipio.dataset.anterior);
+    </script>
 </body>
 </html>

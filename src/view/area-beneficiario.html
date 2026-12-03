@@ -11,7 +11,17 @@
     <main>
         <h1>Área do beneficiário</h1>
         <p>Olá, {{nome}}.</p>
-        <p><a href="/">Solicitar materiais</a></p>
+        <section aria-labelledby="titulo-ofertas">
+            <h2 id="titulo-ofertas">Materiais disponíveis</h2>
+            <p {{sem-ofertas}}>Ainda não há materiais disponíveis para doação.</p>
+            <div class="lista-materiais" {{com-ofertas}}>
+                <table aria-labelledby="titulo-ofertas">
+                    <thead><tr><th scope="col">Material</th><th scope="col">Quantidade</th><th scope="col">Doador</th></tr></thead>
+                    <tbody>{{ofertas}}</tbody>
+                </table>
+            </div>
+        </section>
+        <p><a href="/solicitacao">Solicitar materiais</a></p>
         <form method="post" action="/sair">
             <input type="hidden" name="token" value="{{token}}">
             <button type="submit">Sair</button>

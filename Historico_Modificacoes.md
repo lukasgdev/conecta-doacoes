@@ -20,3 +20,8 @@ A equipe planejou revezar a criação das telas nas etapas seguintes e ampliar a
 ## Lukas Gomes da Silva
 
 - Desenvolveu a tela e o código Java do estoque do doador, conforme o registro da equipe. Na tela, o doador escolhe o material e informa a quantidade. O servidor valida os dados e atualiza o estoque daquele doador no SQLite. A mudança entrou no commit registrado em nome de Allysson Ferreira. [Commit `d23db78`](https://github.com/lukasgdev/conecta-doacoes/commit/d23db783c880ed29033612f23297e03f51bb60e1)
+- A página inicial passou a redirecionar para `/entrar`. O login usa e-mail e senha e encaminha o usuário para o perfil escolhido no cadastro. Novas contas exigem e-mail único entre os dois perfis.
+- O cadastro ganhou exemplos de preenchimento, asteriscos nos campos obrigatórios e seletores de UF e município. A lista local do IBGE limita os municípios à UF selecionada, e o servidor valida essa combinação.
+- A área do beneficiário passou a mostrar material, quantidade disponível e nome do doador. Cada beneficiário monta seu pedido em um rascunho próprio da sessão.
+- A confirmação passou a gravar o pedido e seus itens no SQLite. A área do doador passou a listar os pedidos confirmados com número, material, quantidade e nome do beneficiário.
+- O fluxo foi verificado com duas contas em um banco temporário, incluindo o reenvio da confirmação e a consulta aos dados após reiniciar o servidor.

@@ -2,6 +2,8 @@ package view;
 
 import bo.ExcecaoCadastroInvalido;
 import bo.ContaBO;
+import bo.Solicitacao;
+import dao.PainelDoacoesDAO;
 import bo.Conta;
 import bo.TipoConta;
 import bo.EstoqueDoadorBO;
@@ -29,15 +31,32 @@ import java.util.stream.Collectors;
 final class ContaWeb {
     private static final int DURACAO_SESSAO = 1_800;
     private static final Pattern MARCADOR = Pattern.compile("\\{\\{([a-z-]+)}}");
+    private final Map<String, List<String>> localidades = new java.util.TreeMap<>();
+    private final String gruposMunicipios;
+    private final PainelDoacoesDAO painel;
     private final ContaBO contas;
     private final EstoqueDoadorBO estoque;
     private final Map<String, String> paginas;
     private final Map<String, Sessao> sessoes = new HashMap<>();
 
-    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque) throws IOException {
+    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel) throws IOException {
+        // Fonte: API de localidades do IBGE, municipios?view=nivelado.
+        for (String linha : lerArquivo("municipios.txt").lines().toList()) {
+            String[] par = linha.split("[|]", 2);
+            localidades.computeIfAbsent(par[0], uf -> new java.util.ArrayList<>()).add(par[1]);
+        }
+        StringBuilder grupos = new StringBuilder();
+        localidades.forEach((uf, nomes) -> {
+            grupos.append("<optgroup label=\"").append(uf).append("\">");
+            nomes.forEach(nome -> grupos.append("<option>").append(ServidorLocal.escaparHtml(nome)).append("</option>"));
+            grupos.append("</optgroup>");
+        });
+        gruposMunicipios = grupos.toString();
+        this.painel = painel;
         this.contas = contas;
         this.estoque = estoque;
         this.paginas = Map.of(
+                "/solicitacao", lerArquivo("solicitacao.html"),
                 "/entrar", lerArquivo("entrar.html"),
                 "/cadastro", lerArquivo("cadastro.html"),
                 "/area-doador", lerArquivo("area-doador.html"),
@@ -50,11 +69,15 @@ final class ContaWeb {
             String caminho = requisicao.getRequestURI().getPath();
             String metodo = requisicao.getRequestMethod();
 
+            if ("/".equals(caminho) && "GET".equals(metodo)) {
+                ServidorLocal.redirecionar(requisicao, "/entrar");
+                return;
+            }
             if (!paginas.containsKey(caminho) && !"/sair".equals(caminho)) {
                 requisicao.sendResponseHeaders(404, -1);
                 return;
             }
-            boolean aceitaPost = List.of("/cadastro", "/entrar", "/area-doador", "/sair").contains(caminho);
+            boolean aceitaPost = List.of("/cadastro", "/entrar", "/area-doador", "/solicitacao", "/sair").contains(caminho);
             boolean aceitaGet = !"/sair".equals(caminho);
             if ("GET".equals(metodo) && aceitaGet) {
                 abrirPagina(requisicao, caminho);
@@ -73,6 +96,10 @@ final class ContaWeb {
             return;
         }
         Sessao sessao = obterSessao(requisicao);
+        if ("/solicitacao".equals(caminho)) {
+            if (beneficiarioAutorizado(requisicao, sessao)) exibirSolicitacao(requisicao, sessao, 200, "");
+            return;
+        }
         if ("/area-doador".equals(caminho) || "/area-beneficiario".equals(caminho)) {
             if (sessao == null) {
                 ServidorLocal.redirecionar(requisicao, "/entrar");
@@ -83,7 +110,14 @@ final class ContaWeb {
                         ? "Material adicionado ao estoque." : "";
                 exibirEstoque(requisicao, sessao, 200, "", aviso);
             } else {
-                exibir(requisicao, caminho, 200, Map.of("nome", ServidorLocal.escaparHtml(sessao.nomeCompleto())));
+                try {
+                    String ofertas = linhasPainel(painel.disponiveis());
+                    exibir(requisicao, caminho, 200, Map.of("nome", ServidorLocal.escaparHtml(sessao.nomeCompleto()),
+                            "ofertas", ofertas, "sem-ofertas", ofertas.isEmpty() ? "" : "hidden",
+                            "com-ofertas", ofertas.isEmpty() ? "hidden" : ""));
+                } catch (IOException excecao) {
+                    erroFormulario(requisicao, 503, "Não foi possível consultar os materiais disponíveis.");
+                }
             }
             return;
         }
@@ -121,6 +155,10 @@ final class ContaWeb {
             return;
         }
         Sessao sessao = obterSessao(requisicao);
+        if ("/solicitacao".equals(caminho)) {
+            if (beneficiarioAutorizado(requisicao, sessao)) alterarSolicitacao(requisicao, sessao, campos);
+            return;
+        }
         if ("/area-doador".equals(caminho)) {
             if (sessao == null) {
                 ServidorLocal.redirecionar(requisicao, "/entrar");
@@ -136,19 +174,11 @@ final class ContaWeb {
             return;
         }
 
-        TipoConta tipo;
-        try {
-            tipo = TipoConta.valueOf(campos.getOrDefault("tipo", ""));
-        } catch (IllegalArgumentException excecao) {
-            erroFormulario(requisicao, 400, "Selecione um tipo de conta válido.");
-            return;
-        }
-
         try {
             if ("/cadastro".equals(caminho)) {
-                cadastrar(requisicao, tipo, campos);
+                cadastrar(requisicao, campos);
             } else {
-                entrar(requisicao, tipo, campos);
+                entrar(requisicao, campos);
             }
         } catch (IOException excecao) {
             erroFormulario(requisicao, 503, "O banco está indisponível. Tente novamente.");
@@ -175,8 +205,10 @@ final class ContaWeb {
 
     private void exibirEstoque(HttpExchange requisicao, Sessao sessao, int codigo, String erro, String aviso)
             throws IOException {
+        String pedidos;
         List<ItemEstoqueVO> itens;
         try {
+            pedidos = linhasPainel(painel.solicitados());
             itens = estoque.listar(sessao.email());
         } catch (IOException excecao) {
             erroFormulario(requisicao, 503, "Não foi possível consultar o estoque. Tente novamente.");
@@ -188,10 +220,95 @@ final class ContaWeb {
                 "nome", ServidorLocal.escaparHtml(sessao.nomeCompleto()),
                 "erro", ServidorLocal.escaparHtml(erro), "aviso", aviso,
                 "materiais", ServidorLocal.opcoesMateriais(), "itens", linhas,
-                "estoque-vazio", itens.isEmpty() ? "" : "hidden"));
+                "pedidos", pedidos, "sem-pedidos", pedidos.isEmpty() ? "" : "hidden",
+                "com-pedidos", pedidos.isEmpty() ? "hidden" : "", "estoque-vazio", itens.isEmpty() ? "" : "hidden"));
     }
 
-    private void cadastrar(HttpExchange requisicao, TipoConta tipo, Map<String, String> campos) throws IOException {
+    private String linhasPainel(List<PainelDoacoesDAO.Linha> itens) {
+        StringBuilder linhas = new StringBuilder();
+        for (var item : itens) {
+            linhas.append("<tr>");
+            if (!item.pedido().isEmpty()) linhas.append("<td>#").append(item.pedido()).append("</td>");
+            linhas.append("<td>").append(ServidorLocal.escaparHtml(item.material())).append("</td><td>")
+                    .append(item.quantidade()).append("</td><td>")
+                    .append(ServidorLocal.escaparHtml(item.nome())).append("</td></tr>");
+        }
+        return linhas.toString();
+    }
+
+    private boolean beneficiarioAutorizado(HttpExchange requisicao, Sessao sessao) throws IOException {
+        if (sessao == null) {
+            ServidorLocal.redirecionar(requisicao, "/entrar");
+            return false;
+        }
+        if (sessao.tipo() != TipoConta.BENEFICIARIO) {
+            requisicao.sendResponseHeaders(403, -1);
+            return false;
+        }
+        return true;
+    }
+
+    private void alterarSolicitacao(HttpExchange requisicao, Sessao sessao, Map<String, String> campos)
+            throws IOException {
+        Solicitacao pedido = sessao.rascunho();
+        try {
+            switch (campos.getOrDefault("acao", "")) {
+                case "adicionar" -> {
+                    String material = campos.getOrDefault("material", "");
+                    if (!EstoqueDoadorBO.MATERIAIS.contains(material)) {
+                        throw new IllegalArgumentException("Selecione um material da lista.");
+                    }
+                    pedido.adicionarItem(material, Integer.parseInt(campos.getOrDefault("quantidade", "")));
+                }
+                case "confirmar" -> {
+                    if (!pedido.estaConfirmada()) {
+                        if (pedido.itens().isEmpty()) throw new bo.ExcecaoSolicitacaoVazia();
+                        painel.publicar(sessao.email(), pedido.itens());
+                        pedido.confirmar();
+                    }
+                }
+                case "reiniciar" -> pedido.reiniciar();
+                default -> throw new IllegalArgumentException("Ação inválida.");
+            }
+        } catch (NumberFormatException excecao) {
+            exibirSolicitacao(requisicao, sessao, 400, "Informe uma quantidade inteira válida.");
+            return;
+        } catch (IllegalArgumentException | IllegalStateException excecao) {
+            exibirSolicitacao(requisicao, sessao, 400, excecao.getMessage());
+            return;
+        } catch (IOException excecao) {
+            erroFormulario(requisicao, 503, "Não foi possível salvar a solicitação. Tente novamente.");
+            return;
+        }
+        ServidorLocal.redirecionar(requisicao, "/solicitacao");
+    }
+
+    private void exibirSolicitacao(HttpExchange requisicao, Sessao sessao, int codigo, String erro)
+            throws IOException {
+        Solicitacao pedido = sessao.rascunho();
+        String itens = pedido.itens().stream().map(item -> "<li><span>" + ServidorLocal.escaparHtml(item.material())
+                + "</span><strong>" + item.quantidade() + " un.</strong></li>").collect(Collectors.joining());
+        exibir(requisicao, "/solicitacao", codigo, Map.of(
+                "erro", ServidorLocal.escaparHtml(erro), "itens", itens,
+                "materiais", ServidorLocal.opcoesMateriais(), "lista-vazia", itens.isEmpty() ? "" : "hidden",
+                "edicao", pedido.estaConfirmada() ? "hidden" : "",
+                "confirmada", pedido.estaConfirmada() ? "" : "hidden"));
+    }
+
+    private void cadastrar(HttpExchange requisicao, Map<String, String> campos) throws IOException {
+        TipoConta tipo;
+        try {
+            tipo = TipoConta.valueOf(campos.getOrDefault("tipo", ""));
+        } catch (IllegalArgumentException excecao) {
+            erroFormulario(requisicao, 400, "Selecione um tipo de conta válido.");
+            return;
+        }
+
+        String uf = campos.getOrDefault("estado", "");
+        if (!localidades.getOrDefault(uf, List.of()).contains(campos.getOrDefault("municipio", ""))) {
+            exibirCadastroComErros(requisicao, tipo, campos, 400, List.of("Selecione uma UF e um município correspondente."));
+            return;
+        }
         CadastroContaVO cadastro = new CadastroContaVO(
                 campos.get("nome"), campos.get("email"), campos.get("senha"), campos.get("telefone"),
                 campos.get("logradouro"), campos.get("numero"), campos.get("complemento"),
@@ -222,14 +339,13 @@ final class ContaWeb {
         exibir(requisicao, "/cadastro", codigo, valores);
     }
 
-    private void entrar(HttpExchange requisicao, TipoConta tipo, Map<String, String> campos) throws IOException {
+    private void entrar(HttpExchange requisicao, Map<String, String> campos) throws IOException {
         AcessoVO acesso = new AcessoVO(campos.getOrDefault("email", ""), campos.getOrDefault("senha", ""));
-        Optional<Conta> conta = contas.autenticar(tipo, acesso);
+        Optional<Conta> conta = contas.autenticar(acesso);
         if (conta.isEmpty()) {
             exibir(requisicao, "/entrar", 401, Map.of(
                     "erro", "E-mail ou senha incorretos.",
-                    "email", ServidorLocal.escaparHtml(acesso.email()),
-                    "beneficiario-selecionado", tipo == TipoConta.BENEFICIARIO ? "selected" : ""));
+                    "email", ServidorLocal.escaparHtml(acesso.email())));
             return;
         }
         Instant agora = Instant.now();
@@ -237,7 +353,7 @@ final class ContaWeb {
         String identificador = UUID.randomUUID().toString();
         Conta autenticada = conta.get();
         Sessao sessao = new Sessao(autenticada.email(), autenticada.nomeCompleto(),
-                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO));
+                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao());
         sessoes.put(identificador, sessao);
         definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO);
         ServidorLocal.redirecionar(requisicao, sessao.area());
@@ -260,6 +376,12 @@ final class ContaWeb {
         if (!token.matches("[0-9a-f-]{36}")) {
             token = UUID.randomUUID().toString();
             definirCookie(requisicao, "formulario", token, DURACAO_SESSAO);
+        }
+        if ("/cadastro".equals(caminho)) {
+            campos.put("ufs", localidades.keySet().stream().map(uf ->
+                    "<option" + (uf.equals(valores.get("estado")) ? " selected" : "") + ">" + uf + "</option>")
+                    .collect(Collectors.joining()));
+            campos.put("municipios", gruposMunicipios);
         }
         campos.put("token", token);
         for (String campo : List.of("erro", "erros", "aviso")) {
@@ -302,7 +424,7 @@ final class ContaWeb {
         return Files.readString(Path.of("src", "view", nome), StandardCharsets.UTF_8);
     }
 
-    private record Sessao(String email, String nomeCompleto, TipoConta tipo, Instant expiraEm) {
+    private record Sessao(String email, String nomeCompleto, TipoConta tipo, Instant expiraEm, Solicitacao rascunho) {
         private String area() {
             return tipo == TipoConta.DOADOR ? "/area-doador" : "/area-beneficiario";
         }

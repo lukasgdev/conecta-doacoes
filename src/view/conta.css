@@ -45,3 +45,13 @@ ul.mensagem { padding-left: 2rem; }
 
 .estoque { padding: 0; list-style: none; }
 .estoque li { display: flex; justify-content: space-between; padding: .5rem 0; border-bottom: 1px solid #cbd9cf; }
+
+.lista-materiais { overflow-x: auto; }
+.lista-materiais table { width: 100%; border-collapse: collapse; }
+.lista-materiais th, .lista-materiais td {
+    text-align: left;
+    vertical-align: top;
+    padding: .5rem .35rem;
+    border-bottom: 1px solid #cbd9cf;
+    overflow-wrap: anywhere;
+}

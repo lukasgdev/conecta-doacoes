@@ -25,6 +25,11 @@ public final class Solicitacao {
         confirmada = true;
     }
 
+    public void reiniciar() {
+        itens.clear();
+        confirmada = false;
+    }
+
     public boolean estaConfirmada() {
         return confirmada;
     }

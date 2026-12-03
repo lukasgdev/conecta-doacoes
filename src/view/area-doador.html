@@ -30,6 +30,16 @@
             <p {{estoque-vazio}}>Você ainda não adicionou materiais.</p>
             <ul class="estoque">{{itens}}</ul>
         </section>
+        <section aria-labelledby="titulo-pedidos">
+            <h2 id="titulo-pedidos">Solicitações dos beneficiários</h2>
+            <p {{sem-pedidos}}>Ainda não há solicitações confirmadas.</p>
+            <div class="lista-materiais" {{com-pedidos}}>
+                <table aria-labelledby="titulo-pedidos">
+                    <thead><tr><th scope="col">Pedido</th><th scope="col">Material</th><th scope="col">Quantidade</th><th scope="col">Solicitante</th></tr></thead>
+                    <tbody>{{pedidos}}</tbody>
+                </table>
+            </div>
+        </section>
         <form method="post" action="/sair">
             <input type="hidden" name="token" value="{{token}}">
             <button type="submit">Sair da conta</button>

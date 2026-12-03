@@ -2,12 +2,11 @@ package view;
 
 import bo.ContaBO;
 import bo.EstoqueDoadorBO;
-import bo.ItemSolicitacao;
+import dao.PainelDoacoesDAO;
 import bo.ProtecaoSenhaPbkdf2;
 import dao.AdaptadorSqlite;
 import dao.ContaSqliteDAO;
 import dao.EstoqueDoadorDAO;
-import bo.Solicitacao;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -24,16 +23,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 public final class ServidorLocal {
-    private final String modeloHtml;
-    private Solicitacao solicitacao = new Solicitacao();
-
-    private ServidorLocal(String modeloHtml) {
-        this.modeloHtml = modeloHtml;
-    }
-
     public static void main(String[] argumentos) throws IOException {
-        String modelo = Files.readString(Path.of("src", "view", "solicitacao.html"));
-        ServidorLocal aplicacao = new ServidorLocal(modelo);
         AdaptadorSqlite sqlite = new AdaptadorSqlite(prepararBanco());
         try {
             sqlite.executar(Files.readString(Path.of("banco", "esquema.sql"), StandardCharsets.UTF_8));
@@ -42,21 +32,18 @@ public final class ServidorLocal {
         }
         ContaWeb contas = new ContaWeb(
                 new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2()),
-                new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)));
+                new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)), new PainelDoacoesDAO(sqlite));
         int porta = Integer.getInteger("conectadoacoes.porta", 8080);
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 0);
-        for (String rota : List.of("/cadastro", "/entrar", "/area-doador", "/area-beneficiario", "/sair", "/conta.css")) {
-            servidor.createContext(rota, requisicao -> {
-                if (enderecoLocal(requisicao)) {
-                    contas.atender(requisicao);
-                } else {
-                    try (requisicao) {
-                        requisicao.sendResponseHeaders(403, -1);
-                    }
+        servidor.createContext("/", requisicao -> {
+            if (enderecoLocal(requisicao)) {
+                contas.atender(requisicao);
+            } else {
+                try (requisicao) {
+                    requisicao.sendResponseHeaders(403, -1);
                 }
-            });
-        }
-        servidor.createContext("/", aplicacao::atender);
+            }
+        });
         servidor.start();
         System.out.println("Abra http://localhost:" + servidor.getAddress().getPort()
                 + " no navegador. Ctrl+C encerra o servidor.");
@@ -87,53 +74,6 @@ public final class ServidorLocal {
                 || ("127.0.0.1:" + porta).equals(endereco);
     }
 
-    private void atender(HttpExchange requisicao) throws IOException {
-        try (requisicao) {
-            if (!"/".equals(requisicao.getRequestURI().getPath())) {
-                requisicao.sendResponseHeaders(404, -1);
-                return;
-            }
-            switch (requisicao.getRequestMethod()) {
-                case "GET" -> exibir(requisicao, 200, "");
-                case "POST" -> receberFormulario(requisicao);
-                default -> {
-                    requisicao.getResponseHeaders().set("Allow", "GET, POST");
-                    requisicao.sendResponseHeaders(405, -1);
-                }
-            }
-        }
-    }
-
-    private void receberFormulario(HttpExchange requisicao) throws IOException {
-        Map<String, String> campos;
-        try {
-            campos = lerCampos(requisicao);
-        } catch (IllegalArgumentException excecao) {
-            exibir(requisicao, 400, "Não foi possível ler o formulário.");
-            return;
-        }
-
-        try {
-            switch (campos.getOrDefault("acao", "")) {
-                case "adicionar" -> {
-                    int quantidade = Integer.parseInt(campos.getOrDefault("quantidade", ""));
-                    solicitacao.adicionarItem(campos.get("material"), quantidade);
-                }
-                case "confirmar" -> solicitacao.confirmar();
-                case "reiniciar" -> solicitacao = new Solicitacao();
-                default -> throw new IllegalArgumentException("Ação inválida.");
-            }
-        } catch (NumberFormatException excecao) {
-            exibir(requisicao, 400, "Informe uma quantidade inteira válida.");
-            return;
-        } catch (IllegalArgumentException | IllegalStateException excecao) {
-            exibir(requisicao, 400, excecao.getMessage());
-            return;
-        }
-
-        redirecionar(requisicao, "/");
-    }
-
     static Map<String, String> lerCampos(HttpExchange requisicao) throws IOException {
         byte[] dados = requisicao.getRequestBody().readNBytes(16385);
         if (dados.length > 16384) {
@@ -150,27 +90,6 @@ public final class ServidorLocal {
             }
         }
         return campos;
-    }
-
-    private void exibir(HttpExchange requisicao, int codigo, String erro) throws IOException {
-        StringBuilder itens = new StringBuilder();
-        for (ItemSolicitacao item : solicitacao.itens()) {
-            itens.append("<li><span>").append(escaparHtml(item.material()))
-                    .append("</span><strong>").append(item.quantidade())
-                    .append(" un.</strong></li>");
-        }
-
-        boolean confirmada = solicitacao.estaConfirmada();
-        String html = modeloHtml
-                .replace("{{edicao}}", confirmada ? "hidden" : "")
-                .replace("{{confirmada}}", confirmada ? "" : "hidden")
-                .replace("{{erro-visivel}}", erro.isEmpty() ? "hidden" : "")
-                .replace("{{erro}}", escaparHtml(erro))
-                .replace("{{lista-vazia}}", itens.length() == 0 ? "" : "hidden")
-                .replace("{{materiais}}", opcoesMateriais())
-                .replace("{{itens}}", itens);
-
-        responder(requisicao, codigo, "text/html", html);
     }
 
     static void redirecionar(HttpExchange requisicao, String destino) throws IOException {

@@ -105,6 +105,18 @@ public final class ContaBO {
         }
     }
 
+    public Optional<Conta> autenticar(AcessoVO dados) throws IOException {
+        Optional<Conta> encontrada = Optional.empty();
+        for (TipoConta tipo : TipoConta.values()) {
+            Optional<Conta> candidata = autenticar(tipo, dados);
+            if (candidata.isPresent()) {
+                if (encontrada.isPresent()) return Optional.empty();
+                encontrada = candidata;
+            }
+        }
+        return encontrada;
+    }
+
     public Optional<Conta> autenticar(TipoConta tipo, AcessoVO dados) throws IOException {
         String email = normalizarEmail(dados.email());
         String senha = Objects.toString(dados.senha(), "");

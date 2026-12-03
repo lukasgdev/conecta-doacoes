@@ -63,7 +63,7 @@
     <header>
         <div class="marca">
             <span>ConectaDoações</span>
-            <a href="/entrar">Entrar ou criar conta</a>
+            <a href="/area-beneficiario">Voltar à minha área</a>
         </div>
     </header>
     <main>
@@ -73,7 +73,8 @@
 
         <section {{edicao}}>
             <h2>Adicionar material</h2>
-            <form class="entrada" method="post" action="/">
+            <form class="entrada" method="post" action="/solicitacao">
+                <input type="hidden" name="token" value="{{token}}">
                 <input type="hidden" name="acao" value="adicionar">
                 <div>
                     <label for="material">Material</label>
@@ -94,7 +95,8 @@
             <h2>Itens da solicitação</h2>
             <p class="vazia" {{lista-vazia}}>Nenhum material adicionado.</p>
             <ul>{{itens}}</ul>
-            <form class="acoes" method="post" action="/">
+            <form class="acoes" method="post" action="/solicitacao">
+                <input type="hidden" name="token" value="{{token}}">
                 <button type="submit" name="acao" value="confirmar" {{edicao}}>Confirmar solicitação</button>
                 <button class="secundario" type="submit" name="acao" value="reiniciar">Nova solicitação</button>
             </form>

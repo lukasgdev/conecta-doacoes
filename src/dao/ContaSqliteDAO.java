@@ -20,8 +20,8 @@ public final class ContaSqliteDAO implements ContaDAO {
                     tipo, nome_completo, email, telefone, logradouro, numero, complemento,
                     bairro, cep, municipio, estado, hash_senha
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT(tipo, email) DO NOTHING;
+                SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                WHERE NOT EXISTS (SELECT 1 FROM contas WHERE email = %s);
                 SELECT changes();
                 """.formatted(
                 AdaptadorSqlite.literalTexto(conta.tipo().name()),
@@ -35,7 +35,8 @@ public final class ContaSqliteDAO implements ContaDAO {
                 AdaptadorSqlite.literalTexto(nuloParaVazio(conta.cep())),
                 AdaptadorSqlite.literalTexto(nuloParaVazio(conta.municipio())),
                 AdaptadorSqlite.literalTexto(nuloParaVazio(conta.estado())),
-                AdaptadorSqlite.literalTexto(nuloParaVazio(conta.hashSenha())));
+                AdaptadorSqlite.literalTexto(nuloParaVazio(conta.hashSenha())),
+                AdaptadorSqlite.literalTexto(conta.email()));
         return "1".equals(sqlite.executar(sql));
     }
 
