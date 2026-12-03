@@ -5,11 +5,9 @@
 - Implementou o cadastro e o login de doadores em Java. O formulário inicial pedia nome completo, e-mail, senha, telefone e endereço. Após a criação da conta, o doador entrava com e-mail e senha para acessar sua área. [Commit `d23db78`](https://github.com/lukasgdev/conecta-doacoes/commit/d23db783c880ed29033612f23297e03f51bb60e1)
 - Separou a proteção da senha das regras de cadastro e login com o padrão Strategy. A implementação usa PBKDF2 com HMAC-SHA256, disponível no Java 17, e 600 mil iterações. O banco guarda o sal aleatório e o hash de cada senha. No login, o sistema repete o cálculo com a senha digitada e compara o resultado com o hash salvo. O sal diferencia os hashes de contas com a mesma senha, e as iterações aumentam o custo de cada tentativa. [Commit `d23db78`](https://github.com/lukasgdev/conecta-doacoes/commit/d23db783c880ed29033612f23297e03f51bb60e1)
 - Implementou o padrão Adapter na classe `AdaptadorSqlite`, que permite ao Java executar operações por meio do programa `sqlite3`. O padrão DAO (Data Access Object) concentra as consultas e gravações. O arquivo `banco-inicial.sqlite` fornece a estrutura inicial, e `conecta-doacoes.sqlite` guarda as contas e o estoque no ambiente local. [Commit `d23db78`](https://github.com/lukasgdev/conecta-doacoes/commit/d23db783c880ed29033612f23297e03f51bb60e1)
-- Unificou o cadastro e o login de doadores e beneficiários. Os dois perfis usam o mesmo formulário, as mesmas regras de validação, os campos de endereço do beneficiário e a tabela `contas`. O tipo de conta diferencia os perfis, e o e-mail é único dentro de cada tipo.
-- Disponibilizou o cadastro, o login e a área do beneficiário na interface web. O estoque ficou restrito ao perfil de doador.
-- Reutilizou o padrão Adapter por meio de `AdaptadorSqlite` e recriou o banco local vazio com a tabela compartilhada. Validou o cadastro, o login e as permissões de estoque em ambiente temporário.
-
-**Commit no GitHub pendente.** A correção está nas alterações locais.
+- Unificou o cadastro e o login de doadores e beneficiários. Os dois perfis usam o mesmo formulário, as mesmas regras de validação, os campos de endereço do beneficiário e a tabela `contas`. O tipo de conta diferencia os perfis, e o e-mail é único dentro de cada tipo. [Commit `f3133c9`](https://github.com/lukasgdev/conecta-doacoes/commit/f3133c99c3b2cecb7e954f322e278f21c52d3fa6)
+- Disponibilizou o cadastro, o login e a área do beneficiário na interface web. O estoque ficou restrito ao perfil de doador. [Commit `f3133c9`](https://github.com/lukasgdev/conecta-doacoes/commit/f3133c99c3b2cecb7e954f322e278f21c52d3fa6)
+- Reutilizou o padrão Adapter por meio de `AdaptadorSqlite` e recriou o banco local vazio com a tabela compartilhada. Validou o cadastro, o login e as permissões de estoque em ambiente temporário. [Commit `f3133c9`](https://github.com/lukasgdev/conecta-doacoes/commit/f3133c99c3b2cecb7e954f322e278f21c52d3fa6)
 
 ## Abel Lucas Cavalcante de Melo
 
