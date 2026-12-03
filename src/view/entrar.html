@@ -9,11 +9,16 @@
 <body>
     <header><a href="/">ConectaDoações</a></header>
     <main>
-        <h1>Entrar como doador</h1>
+        <h1>Entrar</h1>
         <p class="mensagem sucesso" role="status" {{aviso-visivel}}>{{aviso}}</p>
         <p class="mensagem erro" role="alert" {{erro-visivel}}>{{erro}}</p>
         <form method="post" action="/entrar">
             <input type="hidden" name="token" value="{{token}}">
+            <label for="tipo">Tipo de conta</label>
+            <select id="tipo" name="tipo" required>
+                <option value="DOADOR">Doador</option>
+                <option value="BENEFICIARIO" {{beneficiario-selecionado}}>Beneficiário</option>
+            </select>
             <label for="email">E-mail</label>
             <input type="email" id="email" name="email" value="{{email}}" autocomplete="username" maxlength="254" required>
             <label for="senha">Senha</label>

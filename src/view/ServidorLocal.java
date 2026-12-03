@@ -1,11 +1,11 @@
 package view;
 
-import bo.ContaDoadorBO;
+import bo.ContaBO;
 import bo.EstoqueDoadorBO;
 import bo.ItemSolicitacao;
 import bo.ProtecaoSenhaPbkdf2;
 import dao.AdaptadorSqlite;
-import dao.DoadorSqliteDAO;
+import dao.ContaSqliteDAO;
 import dao.EstoqueDoadorDAO;
 import bo.Solicitacao;
 import com.sun.net.httpserver.HttpExchange;
@@ -40,12 +40,12 @@ public final class ServidorLocal {
         } catch (IOException excecao) {
             throw new IOException("Confira se o sqlite3 está no PATH e se o banco local está acessível.", excecao);
         }
-        ContaDoadorWeb contas = new ContaDoadorWeb(
-                new ContaDoadorBO(new DoadorSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2()),
+        ContaWeb contas = new ContaWeb(
+                new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2()),
                 new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)));
         int porta = Integer.getInteger("conectadoacoes.porta", 8080);
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 0);
-        for (String rota : List.of("/cadastro", "/entrar", "/area-doador", "/sair", "/conta.css")) {
+        for (String rota : List.of("/cadastro", "/entrar", "/area-doador", "/area-beneficiario", "/sair", "/conta.css")) {
             servidor.createContext(rota, requisicao -> {
                 if (enderecoLocal(requisicao)) {
                     contas.atender(requisicao);
@@ -135,8 +135,8 @@ public final class ServidorLocal {
     }
 
     static Map<String, String> lerCampos(HttpExchange requisicao) throws IOException {
-        byte[] dados = requisicao.getRequestBody().readNBytes(8193);
-        if (dados.length > 8192) {
+        byte[] dados = requisicao.getRequestBody().readNBytes(16385);
+        if (dados.length > 16384) {
             throw new IllegalArgumentException("Formulário muito grande.");
         }
 

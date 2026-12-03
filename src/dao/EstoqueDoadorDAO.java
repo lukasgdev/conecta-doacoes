@@ -16,7 +16,7 @@ public final class EstoqueDoadorDAO {
     public boolean adicionar(String emailDoador, ItemEstoqueVO item) throws IOException {
         String sql = """
                 INSERT INTO estoque_doador (doador_id, material, quantidade)
-                SELECT id, %s, %s FROM doadores WHERE email = %s
+                SELECT id, %s, %s FROM contas WHERE tipo = 'DOADOR' AND email = %s
                 ON CONFLICT(doador_id, material) DO UPDATE
                 SET quantidade = estoque_doador.quantidade + excluded.quantidade
                 WHERE estoque_doador.quantidade + excluded.quantidade <= 2147483647;
@@ -30,8 +30,8 @@ public final class EstoqueDoadorDAO {
         String sql = """
                 SELECT hex(estoque.material), estoque.quantidade
                 FROM estoque_doador estoque
-                JOIN doadores doador ON doador.id = estoque.doador_id
-                WHERE doador.email = %s
+                JOIN contas doador ON doador.id = estoque.doador_id
+                WHERE doador.tipo = 'DOADOR' AND doador.email = %s
                 ORDER BY estoque.material;
                 """.formatted(AdaptadorSqlite.literalTexto(emailDoador));
         List<ItemEstoqueVO> itens = new ArrayList<>();

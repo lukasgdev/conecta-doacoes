@@ -1,6 +1,7 @@
 package bo;
 
-public final class Beneficiario extends Usuario {
+public final class Conta extends Usuario {
+    private final TipoConta tipo;
     private final String logradouro;
     private final String numero;
     private final String complemento;
@@ -10,7 +11,8 @@ public final class Beneficiario extends Usuario {
     private final String estado;
     private final String hashSenha;
 
-    public Beneficiario(
+    public Conta(
+            TipoConta tipo,
             String nomeCompleto,
             String email,
             String telefone,
@@ -23,6 +25,7 @@ public final class Beneficiario extends Usuario {
             String estado,
             String hashSenha) {
         super(nomeCompleto, email, telefone);
+        this.tipo = tipo;
         this.logradouro = logradouro;
         this.numero = numero;
         this.complemento = complemento;
@@ -31,6 +34,10 @@ public final class Beneficiario extends Usuario {
         this.municipio = municipio;
         this.estado = estado;
         this.hashSenha = hashSenha;
+    }
+
+    public TipoConta tipo() {
+        return tipo;
     }
 
     public String logradouro() {

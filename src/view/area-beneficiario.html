@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Área do beneficiário | ConectaDoações</title>
+    <link rel="stylesheet" href="/conta.css">
+</head>
+<body>
+    <header><a href="/">ConectaDoações</a></header>
+    <main>
+        <h1>Área do beneficiário</h1>
+        <p>Olá, {{nome}}.</p>
+        <p><a href="/">Solicitar materiais</a></p>
+        <form method="post" action="/sair">
+            <input type="hidden" name="token" value="{{token}}">
+            <button type="submit">Sair</button>
+        </form>
+    </main>
+</body>
+</html>

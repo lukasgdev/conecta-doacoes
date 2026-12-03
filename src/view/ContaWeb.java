@@ -1,14 +1,15 @@
 package view;
 
 import bo.ExcecaoCadastroInvalido;
-import bo.ContaDoadorBO;
-import bo.Doador;
+import bo.ContaBO;
+import bo.Conta;
+import bo.TipoConta;
 import bo.EstoqueDoadorBO;
 import bo.ExcecaoEstoqueInvalido;
 import bo.ExcecaoEmailJaCadastrado;
 import com.sun.net.httpserver.HttpExchange;
 import vo.AcessoVO;
-import vo.CadastroDoadorVO;
+import vo.CadastroContaVO;
 import vo.ItemEstoqueVO;
 
 import java.io.IOException;
@@ -25,21 +26,22 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-final class ContaDoadorWeb {
+final class ContaWeb {
     private static final int DURACAO_SESSAO = 1_800;
     private static final Pattern MARCADOR = Pattern.compile("\\{\\{([a-z-]+)}}");
-    private final ContaDoadorBO contas;
+    private final ContaBO contas;
     private final EstoqueDoadorBO estoque;
     private final Map<String, String> paginas;
     private final Map<String, Sessao> sessoes = new HashMap<>();
 
-    ContaDoadorWeb(ContaDoadorBO contas, EstoqueDoadorBO estoque) throws IOException {
+    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque) throws IOException {
         this.contas = contas;
         this.estoque = estoque;
         this.paginas = Map.of(
                 "/entrar", lerArquivo("entrar.html"),
                 "/cadastro", lerArquivo("cadastro.html"),
                 "/area-doador", lerArquivo("area-doador.html"),
+                "/area-beneficiario", lerArquivo("area-beneficiario.html"),
                 "/conta.css", lerArquivo("conta.css"));
     }
 
@@ -71,25 +73,30 @@ final class ContaDoadorWeb {
             return;
         }
         Sessao sessao = obterSessao(requisicao);
-        if ("/area-doador".equals(caminho)) {
+        if ("/area-doador".equals(caminho) || "/area-beneficiario".equals(caminho)) {
             if (sessao == null) {
                 ServidorLocal.redirecionar(requisicao, "/entrar");
-                return;
+            } else if (!sessao.area().equals(caminho)) {
+                requisicao.sendResponseHeaders(403, -1);
+            } else if (sessao.tipo() == TipoConta.DOADOR) {
+                String aviso = "estoque=atualizado".equals(requisicao.getRequestURI().getRawQuery())
+                        ? "Material adicionado ao estoque." : "";
+                exibirEstoque(requisicao, sessao, 200, "", aviso);
+            } else {
+                exibir(requisicao, caminho, 200, Map.of("nome", ServidorLocal.escaparHtml(sessao.nomeCompleto())));
             }
-            String aviso = "estoque=atualizado".equals(requisicao.getRequestURI().getRawQuery())
-                    ? "Material adicionado ao estoque." : "";
-            exibirEstoque(requisicao, sessao, 200, "", aviso);
             return;
         }
         if (sessao != null) {
-            ServidorLocal.redirecionar(requisicao, "/area-doador");
+            ServidorLocal.redirecionar(requisicao, sessao.area());
             return;
         }
-        String aviso = "";
-        if ("/entrar".equals(caminho) && "cadastro=concluido".equals(requisicao.getRequestURI().getRawQuery())) {
-            aviso = "Conta criada. Entre com seu e-mail e sua senha.";
-        }
-        exibir(requisicao, caminho, 200, Map.of("aviso", aviso));
+        String consulta = requisicao.getRequestURI().getRawQuery();
+        boolean beneficiario = "cadastro=BENEFICIARIO".equals(consulta);
+        boolean contaCriada = "/entrar".equals(caminho) && (beneficiario || "cadastro=DOADOR".equals(consulta));
+        exibir(requisicao, caminho, 200, Map.of(
+                "aviso", contaCriada ? "Conta criada. Entre com seu e-mail e sua senha." : "",
+                "beneficiario-selecionado", beneficiario ? "selected" : ""));
     }
 
     private void enviarFormulario(HttpExchange requisicao, String caminho) throws IOException {
@@ -117,21 +124,31 @@ final class ContaDoadorWeb {
         if ("/area-doador".equals(caminho)) {
             if (sessao == null) {
                 ServidorLocal.redirecionar(requisicao, "/entrar");
+            } else if (sessao.tipo() != TipoConta.DOADOR) {
+                requisicao.sendResponseHeaders(403, -1);
             } else {
                 adicionarMaterial(requisicao, sessao, campos);
             }
             return;
         }
         if (sessao != null) {
-            ServidorLocal.redirecionar(requisicao, "/area-doador");
+            ServidorLocal.redirecionar(requisicao, sessao.area());
+            return;
+        }
+
+        TipoConta tipo;
+        try {
+            tipo = TipoConta.valueOf(campos.getOrDefault("tipo", ""));
+        } catch (IllegalArgumentException excecao) {
+            erroFormulario(requisicao, 400, "Selecione um tipo de conta válido.");
             return;
         }
 
         try {
             if ("/cadastro".equals(caminho)) {
-                cadastrar(requisicao, campos);
+                cadastrar(requisicao, tipo, campos);
             } else {
-                entrar(requisicao, campos);
+                entrar(requisicao, tipo, campos);
             }
         } catch (IOException excecao) {
             erroFormulario(requisicao, 503, "O banco está indisponível. Tente novamente.");
@@ -174,50 +191,56 @@ final class ContaDoadorWeb {
                 "estoque-vazio", itens.isEmpty() ? "" : "hidden"));
     }
 
-    private void cadastrar(HttpExchange requisicao, Map<String, String> campos) throws IOException {
-        CadastroDoadorVO cadastro = new CadastroDoadorVO(campos.getOrDefault("nome", ""),
-                campos.getOrDefault("email", ""), campos.getOrDefault("senha", ""),
-                campos.getOrDefault("telefone", ""), campos.getOrDefault("endereco", ""));
+    private void cadastrar(HttpExchange requisicao, TipoConta tipo, Map<String, String> campos) throws IOException {
+        CadastroContaVO cadastro = new CadastroContaVO(
+                campos.get("nome"), campos.get("email"), campos.get("senha"), campos.get("telefone"),
+                campos.get("logradouro"), campos.get("numero"), campos.get("complemento"),
+                campos.get("bairro"), campos.get("cep"), campos.get("municipio"), campos.get("estado"));
         try {
-            contas.cadastrar(cadastro);
+            contas.cadastrar(tipo, cadastro);
         } catch (ExcecaoCadastroInvalido excecao) {
-            exibirCadastroComErros(requisicao, cadastro, 400, excecao.erros());
+            exibirCadastroComErros(requisicao, tipo, campos, 400, excecao.erros());
             return;
         } catch (ExcecaoEmailJaCadastrado excecao) {
-            exibirCadastroComErros(requisicao, cadastro, 409, List.of(excecao.getMessage()));
+            exibirCadastroComErros(requisicao, tipo, campos, 409, List.of(excecao.getMessage()));
             return;
         }
-        ServidorLocal.redirecionar(requisicao, "/entrar?cadastro=concluido");
+        ServidorLocal.redirecionar(requisicao, "/entrar?cadastro=" + tipo.name());
     }
 
-    private void exibirCadastroComErros(HttpExchange requisicao, CadastroDoadorVO cadastro,
-                                       int codigo, List<String> erros) throws IOException {
+    private void exibirCadastroComErros(HttpExchange requisicao, TipoConta tipo, Map<String, String> campos,
+                                        int codigo, List<String> erros) throws IOException {
         String lista = erros.stream().map(ServidorLocal::escaparHtml)
                 .map(erro -> "<li>" + erro + "</li>").collect(Collectors.joining());
-        exibir(requisicao, "/cadastro", codigo, Map.of(
-                "erros", lista,
-                "nome", ServidorLocal.escaparHtml(cadastro.nomeCompleto()),
-                "email", ServidorLocal.escaparHtml(cadastro.email()),
-                "telefone", ServidorLocal.escaparHtml(cadastro.telefone()),
-                "endereco", ServidorLocal.escaparHtml(cadastro.endereco())));
+        Map<String, String> valores = new HashMap<>();
+        for (String campo : List.of("nome", "email", "telefone", "logradouro", "numero",
+                "complemento", "bairro", "cep", "municipio", "estado")) {
+            valores.put(campo, ServidorLocal.escaparHtml(campos.getOrDefault(campo, "")));
+        }
+        valores.put("erros", lista);
+        valores.put("beneficiario-selecionado", tipo == TipoConta.BENEFICIARIO ? "selected" : "");
+        exibir(requisicao, "/cadastro", codigo, valores);
     }
 
-    private void entrar(HttpExchange requisicao, Map<String, String> campos) throws IOException {
+    private void entrar(HttpExchange requisicao, TipoConta tipo, Map<String, String> campos) throws IOException {
         AcessoVO acesso = new AcessoVO(campos.getOrDefault("email", ""), campos.getOrDefault("senha", ""));
-        Optional<Doador> doador = contas.autenticar(acesso);
-        if (doador.isEmpty()) {
+        Optional<Conta> conta = contas.autenticar(tipo, acesso);
+        if (conta.isEmpty()) {
             exibir(requisicao, "/entrar", 401, Map.of(
                     "erro", "E-mail ou senha incorretos.",
-                    "email", ServidorLocal.escaparHtml(acesso.email())));
+                    "email", ServidorLocal.escaparHtml(acesso.email()),
+                    "beneficiario-selecionado", tipo == TipoConta.BENEFICIARIO ? "selected" : ""));
             return;
         }
         Instant agora = Instant.now();
         sessoes.values().removeIf(sessao -> !sessao.expiraEm().isAfter(agora));
         String identificador = UUID.randomUUID().toString();
-        sessoes.put(identificador, new Sessao(doador.get().email(), doador.get().nomeCompleto(),
-                agora.plusSeconds(DURACAO_SESSAO)));
+        Conta autenticada = conta.get();
+        Sessao sessao = new Sessao(autenticada.email(), autenticada.nomeCompleto(),
+                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO));
+        sessoes.put(identificador, sessao);
         definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO);
-        ServidorLocal.redirecionar(requisicao, "/area-doador");
+        ServidorLocal.redirecionar(requisicao, sessao.area());
     }
 
     private Sessao obterSessao(HttpExchange requisicao) {
@@ -279,6 +302,9 @@ final class ContaDoadorWeb {
         return Files.readString(Path.of("src", "view", nome), StandardCharsets.UTF_8);
     }
 
-    private record Sessao(String email, String nomeCompleto, Instant expiraEm) {
+    private record Sessao(String email, String nomeCompleto, TipoConta tipo, Instant expiraEm) {
+        private String area() {
+            return tipo == TipoConta.DOADOR ? "/area-doador" : "/area-beneficiario";
+        }
     }
 }

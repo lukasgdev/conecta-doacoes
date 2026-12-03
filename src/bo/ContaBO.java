@@ -1,8 +1,8 @@
 package bo;
 
-import dao.BeneficiarioDAO;
+import dao.ContaDAO;
 import vo.AcessoVO;
-import vo.CadastroBeneficiarioVO;
+import vo.CadastroContaVO;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -12,24 +12,24 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-public final class ContaBeneficiarioBO {
+public final class ContaBO {
     private static final Set<String> UFS_VALIDAS = Set.of(
             "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO",
             "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
             "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"
     );
 
-    private final BeneficiarioDAO beneficiarios;
+    private final ContaDAO contas;
     private final ProtecaoSenha protecaoSenha;
     private final String hashSemConta;
 
-    public ContaBeneficiarioBO(BeneficiarioDAO beneficiarios, ProtecaoSenha protecaoSenha) {
-        this.beneficiarios = beneficiarios;
+    public ContaBO(ContaDAO contas, ProtecaoSenha protecaoSenha) {
+        this.contas = contas;
         this.protecaoSenha = protecaoSenha;
         this.hashSemConta = protecaoSenha.gerarHash("conta inexistente");
     }
 
-    public void cadastrar(CadastroBeneficiarioVO dados) throws IOException {
+    public void cadastrar(TipoConta tipo, CadastroContaVO dados) throws IOException {
         String nome = limpar(dados.nomeCompleto());
         String email = normalizarEmail(dados.email());
         String telefone = limpar(dados.telefone());
@@ -85,7 +85,8 @@ public final class ContaBeneficiarioBO {
         String numeroNormalizado = numeroSemNumero ? "S/N" : numero;
         String cepFormatado = cepDigitos.substring(0, 5) + "-" + cepDigitos.substring(5);
 
-        Beneficiario beneficiario = new Beneficiario(
+        Conta conta = new Conta(
+                tipo,
                 nome,
                 email,
                 telefone,
@@ -99,21 +100,21 @@ public final class ContaBeneficiarioBO {
                 protecaoSenha.gerarHash(senha)
         );
 
-        if (!beneficiarios.inserir(beneficiario)) {
+        if (!contas.inserir(conta)) {
             throw new ExcecaoEmailJaCadastrado();
         }
     }
 
-    public Optional<Beneficiario> autenticar(AcessoVO dados) throws IOException {
+    public Optional<Conta> autenticar(TipoConta tipo, AcessoVO dados) throws IOException {
         String email = normalizarEmail(dados.email());
         String senha = Objects.toString(dados.senha(), "");
         if (!emailValido(email) || senha.isEmpty() || senha.length() > 128) {
             return Optional.empty();
         }
 
-        Optional<Beneficiario> beneficiario = beneficiarios.buscarPorEmail(email);
-        String hash = beneficiario.map(Beneficiario::hashSenha).orElse(hashSemConta);
-        return protecaoSenha.conferir(senha, hash) ? beneficiario : Optional.empty();
+        Optional<Conta> conta = contas.buscarPorEmail(tipo, email);
+        String hash = conta.map(Conta::hashSenha).orElse(hashSemConta);
+        return protecaoSenha.conferir(senha, hash) ? conta : Optional.empty();
     }
 
     private String limpar(String valor) {

@@ -1,6 +1,6 @@
 package vo;
 
-public record CadastroBeneficiarioVO(
+public record CadastroContaVO(
         String nomeCompleto,
         String email,
         String senha,

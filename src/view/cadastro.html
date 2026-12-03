@@ -3,24 +3,42 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Cadastro de doador | ConectaDoações</title>
+    <title>Criar conta | ConectaDoações</title>
     <link rel="stylesheet" href="/conta.css">
 </head>
 <body>
     <header><a href="/">ConectaDoações</a></header>
     <main>
-        <h1>Cadastro de doador</h1>
+        <h1>Criar conta</h1>
         <ul class="mensagem erro" role="alert" {{erros-visivel}}>{{erros}}</ul>
         <form method="post" action="/cadastro">
             <input type="hidden" name="token" value="{{token}}">
+            <label for="tipo">Tipo de conta</label>
+            <select id="tipo" name="tipo" required>
+                <option value="DOADOR">Doador</option>
+                <option value="BENEFICIARIO" {{beneficiario-selecionado}}>Beneficiário</option>
+            </select>
             <label for="nome">Nome completo</label>
             <input id="nome" name="nome" value="{{nome}}" autocomplete="name" maxlength="150" required>
             <label for="email">E-mail</label>
             <input type="email" id="email" name="email" value="{{email}}" autocomplete="email" maxlength="254" required>
             <label for="telefone">Número de telefone com DDD</label>
             <input type="tel" id="telefone" name="telefone" value="{{telefone}}" autocomplete="tel" maxlength="30" required>
-            <label for="endereco">Endereço</label>
-            <textarea id="endereco" name="endereco" autocomplete="street-address" rows="2" maxlength="300" required>{{endereco}}</textarea>
+            <label for="logradouro">Logradouro</label>
+            <input id="logradouro" name="logradouro" value="{{logradouro}}" autocomplete="address-line1" maxlength="200" required>
+            <label for="numero">Número (ou S/N)</label>
+            <input id="numero" name="numero" value="{{numero}}" maxlength="20" required>
+            <label for="complemento">Complemento (opcional)</label>
+            <input id="complemento" name="complemento" value="{{complemento}}" autocomplete="address-line2" maxlength="120">
+            <label for="bairro">Bairro</label>
+            <input id="bairro" name="bairro" value="{{bairro}}" autocomplete="address-level3" maxlength="120" required>
+            <label for="cep">CEP</label>
+            <input id="cep" name="cep" value="{{cep}}" autocomplete="postal-code" inputmode="numeric"
+                   maxlength="9" pattern="[0-9]{5}-?[0-9]{3}" required>
+            <label for="municipio">Município</label>
+            <input id="municipio" name="municipio" value="{{municipio}}" autocomplete="address-level2" maxlength="120" required>
+            <label for="estado">UF</label>
+            <input id="estado" name="estado" value="{{estado}}" autocomplete="address-level1" maxlength="2" required>
             <label for="senha">Senha</label>
             <input type="password" id="senha" name="senha" autocomplete="new-password"
                    minlength="8" maxlength="128" aria-describedby="instrucao-senha" required>
