@@ -15,6 +15,12 @@ CREATE TABLE IF NOT EXISTS contas (
     UNIQUE (tipo, email)
 );
 
+CREATE TABLE IF NOT EXISTS contas_whatsapp (
+    conversa TEXT PRIMARY KEY NOT NULL,
+    conta_id INTEGER NOT NULL UNIQUE REFERENCES contas(id) ON DELETE CASCADE,
+    receber_avisos INTEGER NOT NULL CHECK (receber_avisos IN (0, 1))
+);
+
 CREATE TABLE IF NOT EXISTS estoque_doador (
     doador_id INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
     material TEXT NOT NULL,

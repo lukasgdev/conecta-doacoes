@@ -17,9 +17,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.FileAlreadyExistsException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 public final class ServidorLocal {
@@ -30,9 +33,10 @@ public final class ServidorLocal {
         } catch (IOException excecao) {
             throw new IOException("Confira se o sqlite3 está no PATH e se o banco local está acessível.", excecao);
         }
-        ContaWeb contas = new ContaWeb(
-                new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2()),
-                new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)), new PainelDoacoesDAO(sqlite));
+        Map<String, List<String>> localidades = carregarLocalidades();
+        ContaBO cadastro = new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2(), localidades);
+        ContaWeb contas = new ContaWeb(cadastro, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
+                new PainelDoacoesDAO(sqlite), localidades);
         int porta = Integer.getInteger("conectadoacoes.porta", 8080);
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 0);
         servidor.createContext("/", requisicao -> {
@@ -48,22 +52,50 @@ public final class ServidorLocal {
         System.out.println("Abra http://localhost:" + servidor.getAddress().getPort()
                 + " no navegador. Ctrl+C encerra o servidor.");
         if (List.of(argumentos).contains("--whatsapp")) {
-            iniciarWhatsApp();
+            iniciarWhatsApp(cadastro);
         }
     }
 
-    private static void iniciarWhatsApp() {
+    private static Map<String, List<String>> carregarLocalidades() throws IOException {
+        // Fonte: API de localidades do IBGE, municipios?view=nivelado.
+        Map<String, List<String>> localidades = new TreeMap<>();
+        for (String linha : Files.readAllLines(Path.of("src", "view", "municipios.txt"), StandardCharsets.UTF_8)) {
+            String[] par = linha.split("[|]", 2);
+            localidades.computeIfAbsent(par[0], uf -> new ArrayList<>()).add(par[1]);
+        }
+        localidades.replaceAll((uf, municipios) -> List.copyOf(municipios));
+        return localidades;
+    }
+
+    private static void iniciarWhatsApp(ContaBO cadastro) {
+        HttpServer api;
+        String token = UUID.randomUUID().toString();
         try {
-            Process bot = new ProcessBuilder("node", "chatbot/iniciar.js")
-                    .inheritIO().start();
+            api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        } catch (IOException erro) {
+            System.err.println("Não foi possível abrir a API local do WhatsApp. O site continua disponível.");
+            return;
+        }
+        ContaWhatsApp rotas = new ContaWhatsApp(cadastro, token);
+        api.createContext("/cadastro", rotas::atender);
+        api.createContext("/consulta", rotas::atender);
+        api.start();
+        try {
+            ProcessBuilder processo = new ProcessBuilder("node", "chatbot/iniciar.js").inheritIO();
+            processo.environment().put("CONECTA_WHATSAPP_PORTA", Integer.toString(api.getAddress().getPort()));
+            processo.environment().put("CONECTA_WHATSAPP_TOKEN", token);
+            Process bot = processo.start();
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 List<ProcessHandle> dependencias = bot.descendants().toList();
                 bot.destroy();
                 dependencias.forEach(ProcessHandle::destroy);
             }));
-            bot.onExit().thenRun(() -> System.out.println(
-                    "WhatsApp encerrado. O site continua disponível enquanto o servidor estiver ativo."));
+            bot.onExit().thenRun(() -> {
+                api.stop(0);
+                System.out.println("WhatsApp encerrado. O site continua disponível enquanto o servidor estiver ativo.");
+            });
         } catch (IOException erro) {
+            api.stop(0);
             System.err.println("WhatsApp indisponível. Confira se o Node.js está no PATH. "
                     + "O site continua disponível. " + erro.getMessage());
         }

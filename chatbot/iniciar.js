@@ -1,6 +1,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { criarCadastro } = require('./cadastro');
+
+async function consultarJava(rota, campos) {
+  const porta = process.env.CONECTA_WHATSAPP_PORTA;
+  const token = process.env.CONECTA_WHATSAPP_TOKEN;
+  try {
+    const resposta = await fetch(`http://127.0.0.1:${porta}${rota}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: new URLSearchParams(campos),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return { status: resposta.status, texto: await resposta.text() };
+  } catch {
+    return { status: 503 };
+  }
+}
 
 function prepararDependencias() {
   const lock = fs.readFileSync(path.join(__dirname, 'package-lock.json'));
@@ -42,26 +59,26 @@ async function iniciar() {
     },
   });
 
+  const responder = criarCadastro(consultarJava);
+  const filas = new Map();
   await cliente.onMessage(async (mensagem) => {
     if (mensagem.fromMe || mensagem.isGroupMsg || mensagem.broadcast ||
-        mensagem.type !== 'chat' || !/@(c\.us|lid)$/.test(mensagem.from)) {
+        mensagem.type !== 'chat' || typeof mensagem.body !== 'string' ||
+        !/^\d{1,32}@(c\.us|lid)$/.test(mensagem.from)) {
       return;
     }
 
-    const texto = mensagem.body?.trim().toLowerCase();
-    let resposta;
-    if (/^oi[.!?]*$/.test(texto)) {
-      resposta = 'Olá! Sou o bot do ConectaDoações. Aqui você pode solicitar materiais escolares doados e acompanhar seus pedidos.';
-    } else if (texto === 'teste conecta') {
-      resposta = 'ConectaDoações conectado com sucesso.';
-    } else {
-      return;
-    }
-
-    try {
-      await cliente.sendText(mensagem.from, resposta);
-    } catch (erro) {
-      console.error('Falha ao enviar resposta pelo WhatsApp:', erro.message);
+    const conversa = mensagem.from;
+    const tarefa = (filas.get(conversa) ?? Promise.resolve()).then(async () => {
+      const resposta = await responder(conversa, mensagem.body);
+      if (resposta) {
+        await cliente.sendText(conversa, resposta);
+      }
+    }).catch(() => console.error('Falha ao processar ou responder a uma mensagem do WhatsApp.'));
+    filas.set(conversa, tarefa);
+    await tarefa;
+    if (filas.get(conversa) === tarefa) {
+      filas.delete(conversa);
     }
   });
   console.log('WhatsApp conectado. De outro número, envie "Oi" ou "teste conecta" em conversa individual.');

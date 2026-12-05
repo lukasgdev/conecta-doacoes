@@ -24,10 +24,12 @@ Também é possível dar dois cliques em `iniciar.cmd`. Abra [localhost:8080](ht
 
 1. Escolha qual número vai responder pelo projeto. No celular desse número, abra o WhatsApp e vá a **Dispositivos conectados → Conectar um dispositivo**. No Android, essa opção fica no menu de três pontos. No iPhone, fica em Configurações.
 2. Escaneie o QR Code exibido no terminal do computador. Aguarde a mensagem **WhatsApp conectado**.
-3. De **outro número**, abra uma conversa individual com o número vinculado e envie **Oi** para receber a apresentação do bot. Você também pode enviar **teste conecta** para receber **ConectaDoações conectado com sucesso.** Nesta versão, o cadastro está disponível no site.
+3. De **outro número**, envie **Oi** em uma conversa individual e responda **1** para iniciar o cadastro de beneficiário. Informe os dados, revise o resumo e envie **Confirmar**. O bot confirma após gravar no mesmo SQLite do site. Envie **Oi** novamente para verificar se ele reconhece a conta. O comando **teste conecta** continua disponível para verificar a conexão.
 4. Na próxima execução, o programa reaproveita a sessão em `dados-locais/whatsapp/`. Para revogar o acesso, abra **Dispositivos conectados** no celular do bot, selecione o dispositivo do teste e toque em **Desconectar**. Ao iniciar novamente, aparecerá um novo QR Code.
 
 Se apenas o site iniciar, confira se `node --version` e `npm.cmd --version` funcionam no PowerShell, se o Chrome está instalado e se o computador tem acesso à internet. Depois de corrigir o problema, encerre o projeto e abra `iniciar.cmd` novamente. Cada instalação do GitHub cria sua própria sessão local.
+
+Durante o cadastro, use **Corrigir** no resumo para mudar um dado ou **Cancelar** para descartar o rascunho. Quando o WhatsApp fornecer o número do remetente, ele aparece como telefone de contato. As contas criadas pelo chat ficam com a senha do site pendente. A opção de receber avisos é registrada para quando o envio de notificações estiver disponível.
 
 ## Cadastro e acesso
 
@@ -57,6 +59,14 @@ Na primeira execução, o servidor copia `banco/banco-inicial.sqlite` para `dado
 
 ## Testes
 
-O comando `.\iniciar.cmd testar` requer os arquivos Java da pasta `test`, ausente nesta versão do projeto.
+Para rodar os testes do cadastro pelo WhatsApp, execute na raiz do projeto.
+
+```powershell
+node --test chatbot/cadastro.test.js
+javac -encoding UTF-8 -sourcepath src -d compilacao test/CadastroWhatsAppTeste.java
+java -cp compilacao view.CadastroWhatsAppTeste
+```
+
+O teste Java usa um SQLite temporário. O comando `.\iniciar.cmd testar` depende de outros arquivos de teste ausentes nesta versão do projeto.
 
 Para verificar o fluxo pela interface, abra duas sessões de navegador, uma para cada perfil. Adicione um material ao estoque do doador e atualize a área do beneficiário para conferir o nome e a quantidade. Em seguida, confirme um pedido na sessão do beneficiário e atualize a área do doador para conferir os itens e o solicitante.

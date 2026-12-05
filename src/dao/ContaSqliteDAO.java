@@ -15,14 +15,37 @@ public final class ContaSqliteDAO implements ContaDAO {
 
     @Override
     public boolean inserir(Conta conta) throws IOException {
-        String sql = """
+        return "1".equals(sqlite.executar(insercao(conta, "") + "SELECT changes();"));
+    }
+
+    @Override
+    public boolean inserirPeloWhatsApp(Conta conta, String conversa, boolean receberAvisos) throws IOException {
+        String identificador = AdaptadorSqlite.literalTexto(conversa);
+        String sql = "BEGIN IMMEDIATE;\n"
+                + insercao(conta, "AND NOT EXISTS (SELECT 1 FROM contas_whatsapp WHERE conversa = " + identificador + ")")
+                + """
+                INSERT INTO contas_whatsapp (conversa, conta_id, receber_avisos)
+                SELECT %s, last_insert_rowid(), %d WHERE changes() = 1;
+                COMMIT;
+                SELECT EXISTS (SELECT 1 FROM contas_whatsapp WHERE conversa = %s);
+                """.formatted(identificador, receberAvisos ? 1 : 0, identificador);
+        return "1".equals(sqlite.executar(sql));
+    }
+
+    @Override
+    public boolean conversaCadastrada(String conversa) throws IOException {
+        return "1".equals(sqlite.executar("SELECT EXISTS (SELECT 1 FROM contas_whatsapp WHERE conversa = "
+                + AdaptadorSqlite.literalTexto(conversa) + ");"));
+    }
+
+    private String insercao(Conta conta, String condicaoAdicional) {
+        return """
                 INSERT INTO contas (
                     tipo, nome_completo, email, telefone, logradouro, numero, complemento,
                     bairro, cep, municipio, estado, hash_senha
                 )
                 SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
-                WHERE NOT EXISTS (SELECT 1 FROM contas WHERE email = %s);
-                SELECT changes();
+                WHERE NOT EXISTS (SELECT 1 FROM contas WHERE email = %s) %s;
                 """.formatted(
                 AdaptadorSqlite.literalTexto(conta.tipo().name()),
                 AdaptadorSqlite.literalTexto(nuloParaVazio(conta.nomeCompleto())),
@@ -36,8 +59,7 @@ public final class ContaSqliteDAO implements ContaDAO {
                 AdaptadorSqlite.literalTexto(nuloParaVazio(conta.municipio())),
                 AdaptadorSqlite.literalTexto(nuloParaVazio(conta.estado())),
                 AdaptadorSqlite.literalTexto(nuloParaVazio(conta.hashSenha())),
-                AdaptadorSqlite.literalTexto(conta.email()));
-        return "1".equals(sqlite.executar(sql));
+                AdaptadorSqlite.literalTexto(conta.email()), condicaoAdicional);
     }
 
     @Override

@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
 final class ContaWeb {
     private static final int DURACAO_SESSAO = 1_800;
     private static final Pattern MARCADOR = Pattern.compile("\\{\\{([a-z-]+)}}");
-    private final Map<String, List<String>> localidades = new java.util.TreeMap<>();
+    private final Map<String, List<String>> localidades;
     private final String gruposMunicipios;
     private final PainelDoacoesDAO painel;
     private final ContaBO contas;
@@ -39,12 +39,9 @@ final class ContaWeb {
     private final Map<String, String> paginas;
     private final Map<String, Sessao> sessoes = new HashMap<>();
 
-    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel) throws IOException {
-        // Fonte: API de localidades do IBGE, municipios?view=nivelado.
-        for (String linha : lerArquivo("municipios.txt").lines().toList()) {
-            String[] par = linha.split("[|]", 2);
-            localidades.computeIfAbsent(par[0], uf -> new java.util.ArrayList<>()).add(par[1]);
-        }
+    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel,
+             Map<String, List<String>> localidades) throws IOException {
+        this.localidades = localidades;
         StringBuilder grupos = new StringBuilder();
         localidades.forEach((uf, nomes) -> {
             grupos.append("<optgroup label=\"").append(uf).append("\">");
@@ -304,11 +301,6 @@ final class ContaWeb {
             return;
         }
 
-        String uf = campos.getOrDefault("estado", "");
-        if (!localidades.getOrDefault(uf, List.of()).contains(campos.getOrDefault("municipio", ""))) {
-            exibirCadastroComErros(requisicao, tipo, campos, 400, List.of("Selecione uma UF e um município correspondente."));
-            return;
-        }
         CadastroContaVO cadastro = new CadastroContaVO(
                 campos.get("nome"), campos.get("email"), campos.get("senha"), campos.get("telefone"),
                 campos.get("logradouro"), campos.get("numero"), campos.get("complemento"),

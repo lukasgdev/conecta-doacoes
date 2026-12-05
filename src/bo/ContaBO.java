@@ -5,9 +5,11 @@ import vo.AcessoVO;
 import vo.CadastroContaVO;
 
 import java.io.IOException;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -22,14 +24,36 @@ public final class ContaBO {
     private final ContaDAO contas;
     private final ProtecaoSenha protecaoSenha;
     private final String hashSemConta;
+    private final Map<String, List<String>> localidades;
 
-    public ContaBO(ContaDAO contas, ProtecaoSenha protecaoSenha) {
+    public ContaBO(ContaDAO contas, ProtecaoSenha protecaoSenha, Map<String, List<String>> localidades) {
         this.contas = contas;
         this.protecaoSenha = protecaoSenha;
+        this.localidades = Map.copyOf(localidades);
         this.hashSemConta = protecaoSenha.gerarHash("conta inexistente");
     }
 
     public void cadastrar(TipoConta tipo, CadastroContaVO dados) throws IOException {
+        if (!contas.inserir(prepararConta(tipo, dados, true))) {
+            throw new ExcecaoEmailJaCadastrado();
+        }
+    }
+
+    public boolean conversaCadastrada(String conversa) throws IOException {
+        return contas.conversaCadastrada(conversa);
+    }
+
+    public void cadastrarPeloWhatsApp(String conversa, CadastroContaVO dados, boolean receberAvisos) throws IOException {
+        if (contas.conversaCadastrada(conversa)) {
+            return;
+        }
+        Conta conta = prepararConta(TipoConta.BENEFICIARIO, dados, false);
+        if (!contas.inserirPeloWhatsApp(conta, conversa, receberAvisos)) {
+            throw new ExcecaoEmailJaCadastrado();
+        }
+    }
+
+    private Conta prepararConta(TipoConta tipo, CadastroContaVO dados, boolean comSenha) {
         String nome = limpar(dados.nomeCompleto());
         String email = normalizarEmail(dados.email());
         String telefone = limpar(dados.telefone());
@@ -69,13 +93,15 @@ public final class ContaBO {
         if (cepDigitos.length() != 8) {
             erros.add("Informe um CEP válido com 8 dígitos.");
         }
-        if (municipio.isEmpty() || municipio.length() > 120) {
-            erros.add("Informe o município com até 120 caracteres.");
-        }
+        String municipioNormalizado = semAcentos(municipio);
+        Optional<String> municipioOficial = localidades.getOrDefault(estado, List.of()).stream()
+                .filter(nomeOficial -> semAcentos(nomeOficial).equals(municipioNormalizado)).findFirst();
         if (!UFS_VALIDAS.contains(estado)) {
             erros.add("Informe uma UF válida (ex.: AL, SP, RJ).");
+        } else if (municipioOficial.isEmpty()) {
+            erros.add("Informe um município correspondente à UF.");
         }
-        if (senha.isBlank() || senha.length() < 8 || senha.length() > 128) {
+        if (comSenha && (senha.isBlank() || senha.length() < 8 || senha.length() > 128)) {
             erros.add("Escolha uma senha de 8 a 128 caracteres.");
         }
         if (!erros.isEmpty()) {
@@ -85,7 +111,7 @@ public final class ContaBO {
         String numeroNormalizado = numeroSemNumero ? "S/N" : numero;
         String cepFormatado = cepDigitos.substring(0, 5) + "-" + cepDigitos.substring(5);
 
-        Conta conta = new Conta(
+        return new Conta(
                 tipo,
                 nome,
                 email,
@@ -95,14 +121,10 @@ public final class ContaBO {
                 complemento,
                 bairro,
                 cepFormatado,
-                municipio,
+                municipioOficial.orElseThrow(),
                 estado,
-                protecaoSenha.gerarHash(senha)
+                comSenha ? protecaoSenha.gerarHash(senha) : ""
         );
-
-        if (!contas.inserir(conta)) {
-            throw new ExcecaoEmailJaCadastrado();
-        }
     }
 
     public Optional<Conta> autenticar(AcessoVO dados) throws IOException {
@@ -125,8 +147,14 @@ public final class ContaBO {
         }
 
         Optional<Conta> conta = contas.buscarPorEmail(tipo, email);
-        String hash = conta.map(Conta::hashSenha).orElse(hashSemConta);
-        return protecaoSenha.conferir(senha, hash) ? conta : Optional.empty();
+        Optional<Conta> comSenha = conta.filter(candidata -> !candidata.hashSenha().isEmpty());
+        String hash = comSenha.map(Conta::hashSenha).orElse(hashSemConta);
+        return protecaoSenha.conferir(senha, hash) ? comSenha : Optional.empty();
+    }
+
+    private String semAcentos(String valor) {
+        return Normalizer.normalize(valor, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT);
     }
 
     private String limpar(String valor) {
