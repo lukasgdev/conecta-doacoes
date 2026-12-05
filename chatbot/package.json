@@ -1,0 +1,7 @@
+{
+  "name": "conecta-doacoes-whatsapp",
+  "private": true,
+  "dependencies": {
+    "@wppconnect-team/wppconnect": "2.4.8"
+  }
+}

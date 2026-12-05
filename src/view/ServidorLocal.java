@@ -47,6 +47,26 @@ public final class ServidorLocal {
         servidor.start();
         System.out.println("Abra http://localhost:" + servidor.getAddress().getPort()
                 + " no navegador. Ctrl+C encerra o servidor.");
+        if (List.of(argumentos).contains("--whatsapp")) {
+            iniciarWhatsApp();
+        }
+    }
+
+    private static void iniciarWhatsApp() {
+        try {
+            Process bot = new ProcessBuilder("node", "chatbot/iniciar.js")
+                    .inheritIO().start();
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                List<ProcessHandle> dependencias = bot.descendants().toList();
+                bot.destroy();
+                dependencias.forEach(ProcessHandle::destroy);
+            }));
+            bot.onExit().thenRun(() -> System.out.println(
+                    "WhatsApp encerrado. O site continua disponível enquanto o servidor estiver ativo."));
+        } catch (IOException erro) {
+            System.err.println("WhatsApp indisponível. Confira se o Node.js está no PATH. "
+                    + "O site continua disponível. " + erro.getMessage());
+        }
     }
 
     private static Path prepararBanco() throws IOException {

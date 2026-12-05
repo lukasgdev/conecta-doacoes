@@ -10,7 +10,7 @@ Projeto de Programação Orientada a Objetos do Bacharelado em Sistemas de Infor
 
 ## Como executar no Windows
 
-Instale o JDK 17 ou superior. Deixe o executável [sqlite3](https://www.sqlite.org/download.html) disponível no PATH. O aplicativo compila com o JDK, sem dependências Java externas.
+Instale o JDK 17 ou superior e deixe o executável [sqlite3](https://www.sqlite.org/download.html) disponível no PATH. Para usar também o WhatsApp, instale o [Node.js 24 LTS com npm](https://nodejs.org/pt/download) e o [Google Chrome](https://www.google.com/chrome/) no computador. Use a instalação padrão do Chrome para que o WPPConnect encontre o navegador.
 
 Na raiz do projeto, execute:
 
@@ -18,7 +18,16 @@ Na raiz do projeto, execute:
 .\iniciar.cmd
 ```
 
-Abra [localhost:8080](http://localhost:8080/). A página inicial redireciona para `/entrar`. Use **Ctrl+C** no terminal para encerrar o servidor.
+Também é possível dar dois cliques em `iniciar.cmd`. Abra [localhost:8080](http://localhost:8080/) para usar o site. Na mesma janela, o script inicia o WhatsApp. Na primeira execução, o npm baixa as dependências da versão fixada no projeto. O site já pode ser usado durante o download e o vínculo. Para encerrar os dois serviços, use **Ctrl+C** no terminal.
+
+## Vincular e testar o WhatsApp
+
+1. Escolha qual número vai responder pelo projeto. No celular desse número, abra o WhatsApp e vá a **Dispositivos conectados → Conectar um dispositivo**. No Android, essa opção fica no menu de três pontos. No iPhone, fica em Configurações.
+2. Escaneie o QR Code exibido no terminal do computador. Aguarde a mensagem **WhatsApp conectado**.
+3. De **outro número**, abra uma conversa individual com o número vinculado e envie **Oi** para receber a apresentação do bot. Você também pode enviar **teste conecta** para receber **ConectaDoações conectado com sucesso.** Nesta versão, o cadastro está disponível no site.
+4. Na próxima execução, o programa reaproveita a sessão em `dados-locais/whatsapp/`. Para revogar o acesso, abra **Dispositivos conectados** no celular do bot, selecione o dispositivo do teste e toque em **Desconectar**. Ao iniciar novamente, aparecerá um novo QR Code.
+
+Se apenas o site iniciar, confira se `node --version` e `npm.cmd --version` funcionam no PowerShell, se o Chrome está instalado e se o computador tem acesso à internet. Depois de corrigir o problema, encerre o projeto e abra `iniciar.cmd` novamente. Cada instalação do GitHub cria sua própria sessão local.
 
 ## Cadastro e acesso
 

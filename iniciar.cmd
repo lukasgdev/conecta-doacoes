@@ -24,7 +24,7 @@ if /i "%~1"=="testar" goto testar
 
 "%binJdk%javac.exe" -encoding UTF-8 -sourcepath src -d "%saida%" src\view\ServidorLocal.java
 if errorlevel 1 exit /b 1
-"%binJdk%java.exe" -cp "%saida%" view.ServidorLocal
+"%binJdk%java.exe" -cp "%saida%" view.ServidorLocal --whatsapp
 exit /b %errorlevel%
 
 :testar
