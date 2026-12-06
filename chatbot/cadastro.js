@@ -1,8 +1,15 @@
+const { mostrarCatalogo, consultaPedidos, novaSolicitacao } = require('./solicitacoes');
+const { criarRascunhos } = require('./rascunhos');
+
 const apresentacao = 'Olá! Sou o bot do ConectaDoações. Aqui você pode solicitar materiais escolares doados e acompanhar seus pedidos.';
-const oferta = 'Você quer se cadastrar como beneficiário? Responda *1* para fazer o cadastro.';
+const oferta = '1 — Cadastrar pelo WhatsApp\n2 — Cadastrar pelo site\n3 — Vincular conta do site';
+const menuBeneficiario = '1 — Ver catálogo\n2 — Minhas solicitações\n3 — Nova solicitação\n4 — Atualizar cadastro';
+const opcoesCatalogo = '1 — Ver catálogo no site\n2 — Mais opções';
+const menuOutrasOpcoes = 'O que você quer fazer?\n\n1 — Minhas solicitações\n2 — Nova solicitação\n3 — Atualizar cadastro\n4 — Voltar ao catálogo';
+const formatoEmail = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const campos = [
   ['nome', 'Nome completo', 'Qual é seu nome completo?'],
-  ['email', 'E-mail', 'Qual é seu e-mail?'],
+  ['email', 'E-mail', 'Qual é seu e-mail? Se preferir continuar sem e-mail, responda *Pular*.'],
   ['telefone', 'Telefone', 'Qual é seu telefone com DDD?'],
   ['cep', 'CEP', 'Qual é o CEP do seu endereço?'],
   ['estado', 'UF', 'Qual é a sigla do seu estado? Exemplo: AL.'],
@@ -21,11 +28,17 @@ function proximoCampo(rascunho) {
 function resumo(rascunho) {
   const linhas = campos.map(([chave, rotulo]) => {
     const valor = rascunho.dados[chave];
-    const exibicao = chave === 'receberAvisos' ? (valor ? 'Sim' : 'Não') : (valor || '—');
-    return `${rotulo}: ${exibicao}`;
+    return `${rotulo}: ${exibirValor(chave, valor)}`;
   });
   return ['Confira seu cadastro de beneficiário.', ...linhas,
     'Responda *Confirmar*, *Corrigir* ou *Cancelar*.'].join('\n');
+}
+
+function retomarCadastro(dados) {
+  const preenchidos = campos.filter(([chave]) => Object.hasOwn(dados, chave) && dados[chave] !== '')
+    .map(([, rotulo]) => rotulo);
+  const progresso = preenchidos.length ? `\nCampos preenchidos: ${preenchidos.join(', ')}.` : '';
+  return `Você já iniciou um cadastro pelo WhatsApp.${progresso}\n\n1 — Continuar cadastro\n2 — Descartar rascunho\n3 — Ver outras opções de cadastro`;
 }
 
 function opcoesDeCorrecao() {
@@ -33,8 +46,82 @@ function opcoesDeCorrecao() {
     'Responda com o número do campo ou *Voltar*.'].join('\n');
 }
 
-function criarCadastro(api) {
+function editarPerfil(api) {
+  const grupos = [['nome'], ['email'], ['cep', 'estado', 'municipio', 'logradouro', 'numero', 'bairro', 'complemento'],
+    ['receberAvisos']];
+  const menu = 'O que deseja atualizar?\n1 — Nome\n2 — E-mail\n3 — Endereço\n4 — Avisos de aceite';
+  let selecao;
+  let indice = 0;
+  let valores = {};
+  return async (comando, texto) => {
+    if (!selecao) {
+      const grupo = /^[1-4]$/.test(comando) ? grupos[Number(comando) - 1] : undefined;
+      if (!grupo) return { mensagem: menu };
+      selecao = grupo.map(chave => chave === 'email' ? ['email', 'E-mail', 'Qual é o novo e-mail?']
+        : campos.find(campo => campo[0] === chave));
+      return { mensagem: selecao[0][2] };
+    }
+    if (indice < selecao.length) {
+      const [chave, , pergunta] = selecao[indice];
+      if (!texto || texto.length > 254 || (chave === 'receberAvisos' && !['sim', 'não', 'nao'].includes(comando))) {
+        return { mensagem: pergunta };
+      }
+      if (chave === 'email' && !formatoEmail.test(texto)) return { mensagem: 'Informe um e-mail válido.' };
+      valores[chave] = valorDoCampo(chave, texto, comando);
+      indice++;
+      if (indice < selecao.length) return { mensagem: selecao[indice][2] };
+      const alteracoes = selecao.map(([campo, rotulo]) => `${rotulo}: ${exibirValor(campo, valores[campo])}`);
+      return { mensagem: ['Confira a alteração', ...alteracoes,
+        'Responda *Confirmar*, *Corrigir* ou *Cancelar*.'].join('\n') };
+    }
+    if (comando === 'corrigir') {
+      indice = 0;
+      valores = {};
+      return { mensagem: selecao[0][2] };
+    }
+    if (comando !== 'confirmar') return { mensagem: 'Responda *Confirmar*, *Corrigir* ou *Cancelar*.' };
+    const resposta = await api('/perfil', valores);
+    if (resposta.status === 200) return { mensagem: resposta.texto, fim: true };
+    if ([400, 409, 422].includes(resposta.status)) {
+      return { mensagem: `${resposta.texto}\nUse *Corrigir* para refazer a alteração.` };
+    }
+    if (resposta.status === 403) return { mensagem: resposta.texto, fim: true };
+    return { mensagem: 'Cadastro indisponível. Responda *Confirmar* para tentar novamente.' };
+  };
+}
+
+function valorDoCampo(chave, texto, comando) {
+  if (chave === 'receberAvisos') return comando === 'sim';
+  return ['complemento', 'email'].includes(chave) && comando === 'pular' ? '' : texto;
+}
+
+function exibirValor(chave, valor) {
+  if (chave === 'email' && !valor) return 'não informado';
+  return chave === 'receberAvisos' ? (valor ? 'Sim' : 'Não') : (valor || '—');
+}
+
+function criarCadastro(api, {
+  resolverTelefone, rascunhos: armazenamento = criarRascunhos(),
+} = {}) {
   const rascunhos = new Map();
+  const catalogoSite = () => linkSite('Abra o catálogo no site com seu login.', '/area-beneficiario');
+  const trocarVinculo = 'Responda *Voltar* para escolher outra opção, *1* para cadastrar pelo WhatsApp ou *2* para abrir o cadastro no site.';
+
+  async function linkSite(instrucao, caminho) {
+    const resposta = await api('/site', {});
+    if (resposta.status === 200 && resposta.texto) {
+      try {
+        const endereco = new URL(resposta.texto);
+        if (endereco.protocol === 'https:' && !endereco.username && !endereco.password &&
+            !['localhost', '127.0.0.1', '[::1]'].includes(endereco.hostname)) {
+          return `${instrucao}\n\n${new URL(caminho, endereco)}`;
+        }
+      } catch {
+        // Uma URL inválida recebe a mesma mensagem de indisponibilidade.
+      }
+    }
+    return 'O acesso ao site pelo celular está indisponível no momento. Tente novamente mais tarde.';
+  }
 
   async function responder(conversa, mensagem) {
     const texto = mensagem.trim();
@@ -43,39 +130,144 @@ function criarCadastro(api) {
     if (comando === 'teste conecta') {
       return 'ConectaDoações conectado com sucesso.';
     }
-    if (comando === 'cancelar' && rascunho) {
-      rascunhos.delete(conversa);
-      return 'Cadastro cancelado. Envie *Oi* para começar novamente.';
+    if (rascunho?.tipo === 'solicitacao' && ['0', 'voltar', 'menu'].includes(comando)) {
+      rascunhos.set(conversa, { etapa: 'beneficiario' });
+      return menuBeneficiario;
     }
-    if (/^oi[.!?]*$/.test(comando) || comando === 'menu') {
-      if (rascunho && rascunho.etapa !== 'menu') {
-        const campo = rascunho.corrigir ?? proximoCampo(rascunho);
-        const instrucao = rascunho.etapa === 'escolher' ? opcoesDeCorrecao() : campo?.[2] ?? resumo(rascunho);
-        return `Seu cadastro está em andamento. Envie *Cancelar* para recomeçar.\n${instrucao}`;
+    if (comando === 'cancelar' && rascunho) {
+      if (rascunho.etapa === 'fluxo' || rascunho.etapa === 'opcoes') {
+        if (rascunho.tipo === 'solicitacao') armazenamento.remover(conversa, 'solicitacao');
+        const etapa = rascunho.voltar ?? 'opcoes';
+        rascunhos.set(conversa, { etapa });
+        return `Operação cancelada.\n\n${etapa === 'beneficiario' ? menuBeneficiario : menuOutrasOpcoes}`;
       }
+      if (['retomar-cadastro', 'preencher', 'escolher', 'revisar'].includes(rascunho.etapa)) {
+        armazenamento.remover(conversa, 'cadastro');
+      }
+      if (['catalogo', 'beneficiario'].includes(rascunho.etapa)) {
+        rascunhos.set(conversa, { etapa: 'beneficiario' });
+        return `Operação cancelada.\n${menuBeneficiario}`;
+      }
+      rascunhos.set(conversa, { etapa: 'menu', dados: {} });
+      const operacao = rascunho.etapa === 'vincular' ? 'Vínculo cancelado.' : 'Cadastro cancelado.';
+      return `${operacao}\n${oferta}`;
+    }
+    if (!rascunho || comando === 'menu' || (/^oi[.!?]*$/.test(comando) &&
+        ['menu', 'beneficiario'].includes(rascunho.etapa))) {
       const consulta = await api('/consulta', { conversa });
       if (consulta.status !== 200 || !['nova', 'cadastrada'].includes(consulta.texto)) {
-        return 'Não consegui consultar o cadastro. Envie *Oi* para tentar de novo.';
+        return 'Não consegui consultar o cadastro. Envie uma mensagem para tentar de novo.';
       }
       if (consulta.texto === 'cadastrada') {
-        rascunhos.delete(conversa);
-        return `${apresentacao}\nEsta conversa já está vinculada a um cadastro de beneficiário.`;
+        armazenamento.remover(conversa, 'cadastro');
+        rascunhos.set(conversa, { etapa: 'beneficiario' });
+        return `Olá! Seu cadastro de beneficiário está vinculado ao ConectaDoações.\n\n${menuBeneficiario}`;
+      }
+      const salvo = armazenamento.ler(conversa, 'cadastro');
+      if (salvo) {
+        rascunhos.set(conversa, { etapa: 'retomar-cadastro', dados: salvo });
+        return retomarCadastro(salvo);
       }
       rascunhos.set(conversa, { etapa: 'menu', dados: {} });
       return `${apresentacao}\n${oferta}`;
     }
-    if (!rascunho) {
-      return;
+    const chamar = (rota, dados) => api(rota, { ...dados, conversa });
+    if (rascunho.etapa === 'catalogo') {
+      if (['1', 'ver no site', 'ver catálogo no site', 'ver catalogo no site'].includes(comando)) {
+        return `${await catalogoSite()}\n\n${opcoesCatalogo}`;
+      }
+      if (['2', 'mais opções', 'mais opcoes'].includes(comando)) {
+        rascunho.etapa = 'opcoes';
+        return menuOutrasOpcoes;
+      }
+      if (comando === 'voltar') {
+        rascunho.etapa = 'beneficiario';
+        return menuBeneficiario;
+      }
+      return opcoesCatalogo;
+    }
+    if (['beneficiario', 'opcoes'].includes(rascunho.etapa)) {
+      const menuPrincipal = rascunho.etapa === 'beneficiario';
+      const abrirCatalogo = menuPrincipal ? ['1', 'ver catálogo', 'ver catalogo']
+        : ['4', 'voltar', 'voltar ao catálogo', 'voltar ao catalogo'];
+      if (abrirCatalogo.includes(comando)) {
+        rascunho.etapa = 'catalogo';
+        return `${await mostrarCatalogo(chamar)}\n\n${opcoesCatalogo}`;
+      }
+      const fluxos = {
+        [menuPrincipal ? '2' : '1']: () => [consultaPedidos(chamar), 'mais'],
+        [menuPrincipal ? '3' : '2']: () => [novaSolicitacao(chamar, catalogoSite, {
+          salvo: armazenamento.ler(conversa, 'solicitacao'),
+          salvar: dados => armazenamento.salvar(conversa, 'solicitacao', dados),
+          remover: () => armazenamento.remover(conversa, 'solicitacao'),
+        }), '', 'solicitacao'],
+        [menuPrincipal ? '4' : '3']: () => [editarPerfil(chamar), ''],
+      };
+      const menu = menuPrincipal ? menuBeneficiario : menuOutrasOpcoes;
+      if (!Object.hasOwn(fluxos, comando)) return menuPrincipal ? 'Escolha uma opção de 1 a 4 ou envie *Menu*.' : menu;
+      const [fluxo, comandoInicial, tipo] = fluxos[comando]();
+      const resposta = await fluxo(comandoInicial);
+      if (!resposta.fim) rascunhos.set(conversa, { etapa: 'fluxo', fluxo, tipo, voltar: rascunho.etapa });
+      return resposta.fim ? `${resposta.mensagem}\n\n${menu}` : mensagemDoFluxo(resposta, tipo);
+    }
+    if (rascunho.etapa === 'fluxo') {
+      const resposta = await rascunho.fluxo(comando, texto);
+      if (!resposta.fim) return mensagemDoFluxo(resposta, rascunho.tipo);
+      rascunhos.set(conversa, { etapa: rascunho.voltar });
+      const menu = rascunho.voltar === 'beneficiario' ? menuBeneficiario : menuOutrasOpcoes;
+      return `${resposta.mensagem}\n\n${menu}`;
+    }
+    if (rascunho.etapa === 'vincular') {
+      if (['voltar', '1', '2'].includes(comando)) {
+        rascunho.etapa = 'menu';
+      } else {
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(comando)) {
+          return `Esse código é inválido. Envie o código gerado no site.\n${trocarVinculo}`;
+        }
+        const resultado = await chamar('/vinculo', { codigo: comando });
+        if (resultado.status === 200) {
+          armazenamento.remover(conversa, 'cadastro');
+          rascunhos.set(conversa, { etapa: 'beneficiario' });
+          return `${resultado.texto}\n${menuBeneficiario}`;
+        }
+        const aviso = resultado.status === 409 ? resultado.texto : 'Vínculo indisponível. Tente enviar o código novamente.';
+        return `${aviso}\n${trocarVinculo}`;
+      }
+    }
+    if (rascunho.etapa === 'retomar-cadastro') {
+      if (comando === '1') {
+        const proximo = proximoCampo(rascunho);
+        rascunho.etapa = proximo ? 'preencher' : 'revisar';
+        return proximo ? proximo[2] : resumo(rascunho);
+      }
+      if (comando === '2' || comando === '3') {
+        if (comando === '2') armazenamento.remover(conversa, 'cadastro');
+        rascunhos.set(conversa, { etapa: 'menu', dados: {} });
+        return comando === '2' ? `Rascunho descartado.\n${oferta}` : oferta;
+      }
+      return retomarCadastro(rascunho.dados);
     }
     if (rascunho.etapa === 'menu') {
+      if (comando === '2') return linkSite('Faça seu cadastro no site.', '/cadastro?cadastro=BENEFICIARIO');
+      if (comando === '3') {
+        rascunho.etapa = 'vincular';
+        const link = await linkSite('Entre na área do beneficiário no site, gere o código e envie-o aqui.', '/entrar');
+        return `${link}\n\n${trocarVinculo}`;
+      }
       if (comando !== '1') {
         return oferta;
       }
-      rascunho.etapa = 'preencher';
-      const telefone = /^(\d{10,15})@c\.us$/.exec(conversa);
-      if (telefone) {
-        rascunho.dados.telefone = `+${telefone[1]}`;
+      const salvo = armazenamento.ler(conversa, 'cadastro');
+      if (salvo) {
+        rascunhos.set(conversa, { etapa: 'retomar-cadastro', dados: salvo });
+        return retomarCadastro(salvo);
       }
+      const remetente = conversa.endsWith('@lid') && resolverTelefone ? await resolverTelefone(conversa) : conversa;
+      const telefone = /^(\d{10,15})@c\.us$/.exec(remetente);
+      const dados = telefone ? { telefone: `+${telefone[1]}` } : {};
+      armazenamento.salvar(conversa, 'cadastro', dados);
+      rascunho.dados = dados;
+      rascunho.etapa = 'preencher';
       return proximoCampo(rascunho)[2];
     }
     if (rascunho.etapa === 'escolher') {
@@ -93,16 +285,26 @@ function criarCadastro(api) {
     }
     if (rascunho.etapa === 'preencher') {
       const [chave, , pergunta] = rascunho.corrigir ?? proximoCampo(rascunho);
-      const limite = chave === 'email' ? 254 : 200;
-      if (!texto || texto.length > limite || (chave === 'receberAvisos' && !['sim', 'não', 'nao'].includes(comando))) {
+      if (!texto || (chave === 'receberAvisos' && !['sim', 'não', 'nao'].includes(comando))) {
         return pergunta;
       }
-      rascunho.dados[chave] = chave === 'receberAvisos'
-        ? comando === 'sim' : (chave === 'complemento' && comando === 'pular' ? '' : texto);
+      if (texto.length > 254) return `A resposta está muito longa.\n${pergunta}`;
+      const valor = valorDoCampo(chave, texto, comando);
+      const validacao = await chamar('/cadastro/validar', {
+        campo: chave, valor, estado: rascunho.dados.estado ?? '', municipio: rascunho.dados.municipio ?? '',
+      });
+      if ([409, 422].includes(validacao.status)) {
+        return `${validacao.texto}\n${pergunta}`;
+      }
+      if (validacao.status !== 200) return `Não consegui validar agora. Envie a resposta novamente.\n${pergunta}`;
+      const dados = { ...rascunho.dados, [chave]: valor };
+      if (validacao.texto === 'revisar-municipio') delete dados.municipio;
+      armazenamento.salvar(conversa, 'cadastro', dados);
+      rascunho.dados = dados;
       delete rascunho.corrigir;
       const proximo = proximoCampo(rascunho);
       if (proximo) {
-        return proximo[2];
+        return validacao.texto === 'revisar-municipio' ? `Informe o município da nova UF.\n${proximo[2]}` : proximo[2];
       }
       rascunho.etapa = 'revisar';
       return resumo(rascunho);
@@ -116,6 +318,7 @@ function criarCadastro(api) {
     }
     const resultado = await api('/cadastro', { conversa, ...rascunho.dados });
     if (resultado.status === 200 && resultado.texto === 'Cadastro concluído!') {
+      armazenamento.remover(conversa, 'cadastro');
       rascunhos.delete(conversa);
       return resultado.texto;
     }
@@ -125,7 +328,11 @@ function criarCadastro(api) {
     return 'Não consegui gravar o cadastro agora. Responda *Confirmar* para tentar de novo.';
   }
 
-  return responder;
+  return Object.assign(responder, { reiniciar: conversa => rascunhos.delete(conversa) });
+}
+
+function mensagemDoFluxo(resposta, tipo) {
+  return tipo === 'solicitacao' ? `${resposta.mensagem}\n\n0 — Voltar ao menu principal` : resposta.mensagem;
 }
 
 module.exports = { criarCadastro };

@@ -2,6 +2,7 @@ package view;
 
 import bo.ContaBO;
 import bo.EstoqueDoadorBO;
+import bo.SolicitacaoBO;
 import dao.PainelDoacoesDAO;
 import bo.ProtecaoSenhaPbkdf2;
 import dao.AdaptadorSqlite;
@@ -12,6 +13,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -23,20 +25,23 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public final class ServidorLocal {
     public static void main(String[] argumentos) throws IOException {
         AdaptadorSqlite sqlite = new AdaptadorSqlite(prepararBanco());
         try {
-            sqlite.executar(Files.readString(Path.of("banco", "esquema.sql"), StandardCharsets.UTF_8));
+            prepararEsquema(sqlite);
         } catch (IOException excecao) {
             throw new IOException("Confira se o sqlite3 está no PATH e se o banco local está acessível.", excecao);
         }
         Map<String, List<String>> localidades = carregarLocalidades();
         ContaBO cadastro = new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2(), localidades);
+        PainelDoacoesDAO painel = new PainelDoacoesDAO(sqlite);
+        SolicitacaoBO solicitacoes = new SolicitacaoBO(painel);
         ContaWeb contas = new ContaWeb(cadastro, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
-                new PainelDoacoesDAO(sqlite), localidades);
+                painel, solicitacoes, localidades);
         int porta = Integer.getInteger("conectadoacoes.porta", 8080);
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 0);
         servidor.createContext("/", requisicao -> {
@@ -49,11 +54,50 @@ public final class ServidorLocal {
             }
         });
         servidor.start();
-        System.out.println("Abra http://localhost:" + servidor.getAddress().getPort()
+        int portaSite = servidor.getAddress().getPort();
+        System.out.println("Abra http://localhost:" + portaSite
                 + " no navegador. Ctrl+C encerra o servidor.");
+        Supplier<String> enderecoSite = List.of(argumentos).contains("--tunel") ? iniciarTunel(portaSite) : () -> "";
         if (List.of(argumentos).contains("--whatsapp")) {
-            iniciarWhatsApp(cadastro);
+            iniciarWhatsApp(cadastro, solicitacoes, enderecoSite);
         }
+    }
+
+    private static Supplier<String> iniciarTunel(int portaSite) {
+        String configurado = System.getenv("CONECTA_SITE_URL");
+        if (configurado != null && !configurado.isBlank()) {
+            try {
+                URI url = URI.create(configurado.strip());
+                if ("https".equalsIgnoreCase(url.getScheme()) && url.getHost() != null && url.getUserInfo() == null
+                        && url.getQuery() == null && url.getFragment() == null
+                        && (url.getPath().isEmpty() || "/".equals(url.getPath()))) {
+                    System.out.println("Site para computador e celular: " + url);
+                    return url::toString;
+                }
+            } catch (IllegalArgumentException erro) {
+                // Uma URL malformada recebe o mesmo aviso abaixo.
+            }
+            System.err.println("CONECTA_SITE_URL inválida. Tentando abrir o túnel temporário.");
+        }
+        try {
+            TunelSite tunel = TunelSite.iniciar(portaSite);
+            Runtime.getRuntime().addShutdownHook(new Thread(tunel::close));
+            return tunel::endereco;
+        } catch (IOException erro) {
+            System.err.println("Não foi possível iniciar o túnel. Confira se o cloudflared está no PATH. "
+                    + "O site local e o WhatsApp continuam disponíveis. " + erro.getMessage());
+            return () -> "";
+        }
+    }
+
+    static void prepararEsquema(AdaptadorSqlite sqlite) throws IOException {
+        String emailObrigatorio = sqlite.executar("""
+                SELECT [notnull] FROM pragma_table_info('contas') WHERE name = 'email';
+                """);
+        if ("1".equals(emailObrigatorio)) {
+            sqlite.executar(Files.readString(Path.of("banco", "migrar-email-opcional.sql"), StandardCharsets.UTF_8));
+        }
+        sqlite.executar(Files.readString(Path.of("banco", "esquema.sql"), StandardCharsets.UTF_8));
     }
 
     private static Map<String, List<String>> carregarLocalidades() throws IOException {
@@ -67,7 +111,7 @@ public final class ServidorLocal {
         return localidades;
     }
 
-    private static void iniciarWhatsApp(ContaBO cadastro) {
+    private static void iniciarWhatsApp(ContaBO cadastro, SolicitacaoBO solicitacoes, Supplier<String> enderecoSite) {
         HttpServer api;
         String token = UUID.randomUUID().toString();
         try {
@@ -76,9 +120,8 @@ public final class ServidorLocal {
             System.err.println("Não foi possível abrir a API local do WhatsApp. O site continua disponível.");
             return;
         }
-        ContaWhatsApp rotas = new ContaWhatsApp(cadastro, token);
-        api.createContext("/cadastro", rotas::atender);
-        api.createContext("/consulta", rotas::atender);
+        ContaWhatsApp rotas = new ContaWhatsApp(cadastro, solicitacoes, token, enderecoSite);
+        api.createContext("/", rotas::atender);
         api.start();
         try {
             ProcessBuilder processo = new ProcessBuilder("node", "chatbot/iniciar.js").inheritIO();

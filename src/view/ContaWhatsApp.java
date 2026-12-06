@@ -3,19 +3,31 @@ package view;
 import bo.ContaBO;
 import bo.ExcecaoCadastroInvalido;
 import bo.ExcecaoEmailJaCadastrado;
+import bo.Solicitacao;
+import bo.SolicitacaoBO;
 import com.sun.net.httpserver.HttpExchange;
 import vo.CadastroContaVO;
+import vo.SolicitacaoResumoVO;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 final class ContaWhatsApp {
     private final ContaBO contas;
+    private final SolicitacaoBO solicitacoes;
     private final String autorizacao;
+    private final Supplier<String> enderecoSite;
 
-    ContaWhatsApp(ContaBO contas, String token) {
+    ContaWhatsApp(ContaBO contas, SolicitacaoBO solicitacoes, String token, Supplier<String> enderecoSite) {
         this.contas = contas;
+        this.solicitacoes = solicitacoes;
         this.autorizacao = "Bearer " + token;
+        this.enderecoSite = enderecoSite;
     }
 
     void atender(HttpExchange requisicao) throws IOException {
@@ -29,6 +41,10 @@ final class ContaWhatsApp {
                 return;
             }
             String caminho = requisicao.getRequestURI().getPath();
+            if ("/site".equals(caminho)) {
+                responder(requisicao, 200, enderecoSite.get());
+                return;
+            }
             try {
                 Map<String, String> campos = ServidorLocal.lerCampos(requisicao);
                 String conversa = campos.getOrDefault("conversa", "");
@@ -39,26 +55,91 @@ final class ContaWhatsApp {
                 switch (caminho) {
                     case "/consulta" -> responder(requisicao, 200,
                             contas.conversaCadastrada(conversa) ? "cadastrada" : "nova");
+                    case "/cadastro/validar" -> {
+                        boolean revisarMunicipio = contas.validarCampoWhatsApp(campos.getOrDefault("campo", ""),
+                                campos.get("valor"), campos.get("estado"), campos.get("municipio"));
+                        responder(requisicao, 200, revisarMunicipio ? "revisar-municipio" : "valido");
+                    }
                     case "/cadastro" -> {
                         CadastroContaVO dados = new CadastroContaVO(campos.get("nome"), campos.get("email"), null,
                                 campos.get("telefone"), campos.get("logradouro"), campos.get("numero"),
                                 campos.get("complemento"), campos.get("bairro"), campos.get("cep"),
                                 campos.get("municipio"), campos.get("estado"));
-                        contas.cadastrarPeloWhatsApp(conversa, dados, "true".equals(campos.get("receberAvisos")));
+                        String avisos = campos.get("receberAvisos");
+                        contas.validarCampoWhatsApp("receberAvisos", avisos, null, null);
+                        contas.cadastrarPeloWhatsApp(conversa, dados, "true".equals(avisos));
                         responder(requisicao, 200, "Cadastro concluído!");
                     }
+                    case "/vinculo" -> {
+                        boolean vinculado = contas.vincularWhatsApp(conversa, campos.getOrDefault("codigo", ""));
+                        responder(requisicao, vinculado ? 200 : 409, vinculado ? "Conta vinculada com sucesso!"
+                                : "Código inválido, expirado ou conta já vinculada.");
+                    }
+                    case "/perfil" -> {
+                        boolean atualizado = contas.atualizarPerfilWhatsApp(conversa, campos);
+                        responder(requisicao, atualizado ? 200 : 403, atualizado
+                                ? "Cadastro atualizado!" : "Vincule sua conta primeiro.");
+                    }
+                    case "/catalogo", "/solicitacoes", "/solicitacao" ->
+                            atenderBeneficiario(requisicao, caminho, conversa, campos);
                     default -> responder(requisicao, 404, "Operação inexistente.");
                 }
             } catch (ExcecaoEmailJaCadastrado erro) {
                 responder(requisicao, 409, erro.getMessage());
             } catch (ExcecaoCadastroInvalido erro) {
                 responder(requisicao, 422, String.join("\n", erro.erros()));
-            } catch (IllegalArgumentException erro) {
-                responder(requisicao, 400, "Dados da requisição inválidos.");
+            } catch (IllegalArgumentException | IllegalStateException erro) {
+                responder(requisicao, 400, "Confira os materiais, as quantidades e os dados enviados.");
             } catch (IOException erro) {
                 responder(requisicao, 503, "Cadastro indisponível.");
             }
         }
+    }
+
+    private void atenderBeneficiario(HttpExchange requisicao, String caminho, String conversa,
+                                     Map<String, String> campos) throws IOException {
+        var perfil = contas.perfilWhatsApp(conversa);
+        if (perfil.isEmpty()) {
+            responder(requisicao, 403, "Vincule sua conta primeiro.");
+            return;
+        }
+        long contaId = perfil.get().conta().id();
+        switch (caminho) {
+            case "/catalogo" -> responder(requisicao, 200, solicitacoes.catalogo().stream()
+                    .map(item -> URLEncoder.encode(item.material(), StandardCharsets.UTF_8) + "|" + item.quantidade())
+                    .collect(Collectors.joining("\n")));
+            case "/solicitacoes" -> {
+                int pagina = Integer.parseInt(campos.getOrDefault("pagina", "0"));
+                if (pagina < 0) throw new IllegalArgumentException();
+                List<SolicitacaoResumoVO> pedidos = solicitacoes.listar(contaId);
+                int inicio = (int) Math.min(pedidos.size(), pagina * 5L);
+                int fim = inicio + Math.min(5, pedidos.size() - inicio);
+                String texto = pedidos.subList(inicio, fim).stream().map(this::formatarPedido)
+                        .collect(Collectors.joining("\n\n"));
+                responder(requisicao, fim < pedidos.size() ? 206 : 200,
+                        texto.isEmpty() ? "Você ainda não tem solicitações." : texto);
+            }
+            case "/solicitacao" -> {
+                String confirmacao = campos.getOrDefault("confirmacao", "");
+                int quantidadeItens = Integer.parseInt(campos.getOrDefault("quantidadeItens", "0"));
+                if (!confirmacao.matches("[0-9a-f-]{36}") || quantidadeItens < 1 || quantidadeItens > 20) {
+                    throw new IllegalArgumentException();
+                }
+                Solicitacao pedido = new Solicitacao();
+                for (int indice = 0; indice < quantidadeItens; indice++) {
+                    solicitacoes.adicionarItem(pedido, campos.getOrDefault("material" + indice, ""),
+                            Integer.parseInt(campos.getOrDefault("quantidade" + indice, "")));
+                }
+                long id = solicitacoes.confirmar(contaId, pedido, confirmacao);
+                responder(requisicao, 200, "Solicitação #" + id + " registrada. Status: Aguardando aceite.");
+            }
+        }
+    }
+
+    private String formatarPedido(SolicitacaoResumoVO pedido) {
+        return "Solicitação #" + pedido.id() + " — " + pedido.status() + "\n"
+                + pedido.itens().stream().map(item -> "- " + item.material() + ": " + item.quantidade())
+                .collect(Collectors.joining("\n"));
     }
 
     private static void responder(HttpExchange requisicao, int codigo, String texto) throws IOException {

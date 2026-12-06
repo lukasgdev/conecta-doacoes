@@ -2,7 +2,7 @@ CREATE TABLE IF NOT EXISTS contas (
     id INTEGER PRIMARY KEY,
     tipo TEXT NOT NULL CHECK (tipo IN ('DOADOR', 'BENEFICIARIO')),
     nome_completo TEXT NOT NULL,
-    email TEXT NOT NULL,
+    email TEXT,
     telefone TEXT NOT NULL,
     logradouro TEXT NOT NULL,
     numero TEXT NOT NULL,
@@ -37,4 +37,12 @@ CREATE TABLE IF NOT EXISTS itens_solicitacao (
     solicitacao_id INTEGER NOT NULL REFERENCES solicitacoes(id),
     material TEXT NOT NULL,
     quantidade INTEGER NOT NULL CHECK (quantidade BETWEEN 1 AND 2147483647)
+);
+
+
+CREATE TABLE IF NOT EXISTS solicitacoes_whatsapp (
+    beneficiario_id INTEGER NOT NULL REFERENCES contas(id),
+    confirmacao TEXT NOT NULL,
+    solicitacao_id INTEGER NOT NULL UNIQUE REFERENCES solicitacoes(id),
+    PRIMARY KEY (beneficiario_id, confirmacao)
 );

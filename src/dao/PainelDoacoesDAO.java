@@ -1,9 +1,13 @@
 package dao;
 
 import bo.ItemSolicitacao;
+import vo.MaterialDisponivelVO;
+import vo.SolicitacaoResumoVO;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 public final class PainelDoacoesDAO {
@@ -15,18 +19,60 @@ public final class PainelDoacoesDAO {
         this.sqlite = sqlite;
     }
 
-    public void publicar(String email, List<ItemSolicitacao> itens) throws IOException {
+    public long publicar(long beneficiarioId, List<ItemSolicitacao> itens, String confirmacao) throws IOException {
         String valores = itens.stream().map(item -> "(" + AdaptadorSqlite.literalTexto(item.material())
                 + ", " + item.quantidade() + ")").collect(Collectors.joining(", "));
-        sqlite.executar("""
+        String chave = AdaptadorSqlite.literalTexto(confirmacao == null ? "" : confirmacao);
+        String filtro = "beneficiario_id = " + beneficiarioId + " AND confirmacao = " + chave;
+        String inserir = """
                 BEGIN IMMEDIATE;
+                CREATE TEMP TABLE pedido_novo (id INTEGER PRIMARY KEY);
                 INSERT INTO solicitacoes (beneficiario_id)
-                VALUES ((SELECT id FROM contas WHERE tipo = 'BENEFICIARIO' AND email = %s));
+                SELECT id FROM contas WHERE tipo = 'BENEFICIARIO' AND id = %d %s;
+                INSERT INTO pedido_novo SELECT last_insert_rowid() WHERE changes() = 1;
                 WITH itens(material, quantidade) AS (VALUES %s)
                 INSERT INTO itens_solicitacao (solicitacao_id, material, quantidade)
-                SELECT (SELECT MAX(id) FROM solicitacoes), material, quantidade FROM itens;
-                COMMIT;
-                """.formatted(AdaptadorSqlite.literalTexto(email), valores));
+                SELECT id, material, quantidade FROM pedido_novo CROSS JOIN itens;
+                """.formatted(beneficiarioId, confirmacao == null ? "" :
+                "AND NOT EXISTS (SELECT 1 FROM solicitacoes_whatsapp WHERE " + filtro + ")", valores);
+        String resultado = confirmacao == null
+                ? "SELECT COALESCE((SELECT id FROM pedido_novo), 0);"
+                : """
+                INSERT INTO solicitacoes_whatsapp (beneficiario_id, confirmacao, solicitacao_id)
+                SELECT %d, %s, id FROM pedido_novo;
+                SELECT COALESCE((SELECT solicitacao_id FROM solicitacoes_whatsapp WHERE %s), 0);
+                """.formatted(beneficiarioId, chave, filtro);
+        return Long.parseLong(sqlite.executar(inserir + resultado + "\nCOMMIT;"));
+    }
+
+    public List<MaterialDisponivelVO> totaisDisponiveis() throws IOException {
+        String sql = """
+                SELECT hex(material), SUM(quantidade) AS total FROM estoque_doador
+                GROUP BY material ORDER BY total DESC, material ASC;
+                """;
+        List<MaterialDisponivelVO> materiais = new ArrayList<>();
+        for (String linha : sqlite.executar(sql).lines().toList()) {
+            String[] campos = linha.split("[|]", -1);
+            materiais.add(new MaterialDisponivelVO(AdaptadorSqlite.decodificarTexto(campos[0]),
+                    Long.parseLong(campos[1])));
+        }
+        return materiais;
+    }
+
+    public List<SolicitacaoResumoVO> listarDoBeneficiario(long beneficiarioId) throws IOException {
+        String sql = """
+                SELECT s.id, hex(i.material), i.quantidade FROM solicitacoes s
+                JOIN itens_solicitacao i ON i.solicitacao_id = s.id
+                WHERE s.beneficiario_id = %d ORDER BY s.id DESC, i.rowid;
+                """.formatted(beneficiarioId);
+        Map<Long, List<ItemSolicitacao>> pedidos = new LinkedHashMap<>();
+        for (String linha : sqlite.executar(sql).lines().toList()) {
+            String[] campos = linha.split("[|]", -1);
+            pedidos.computeIfAbsent(Long.parseLong(campos[0]), id -> new ArrayList<>()).add(
+                    new ItemSolicitacao(AdaptadorSqlite.decodificarTexto(campos[1]), Integer.parseInt(campos[2])));
+        }
+        return pedidos.entrySet().stream().map(pedido ->
+                new SolicitacaoResumoVO(pedido.getKey(), pedido.getValue(), "Aguardando aceite")).toList();
     }
 
     public List<Linha> disponiveis() throws IOException {

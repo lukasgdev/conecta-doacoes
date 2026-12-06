@@ -22,16 +22,24 @@ set "saida=compilacao"
 if not exist "%saida%" mkdir "%saida%" || exit /b 1
 if /i "%~1"=="testar" goto testar
 
+where cloudflared.exe >nul 2>&1
+if errorlevel 1 (
+    for /d %%P in ("%LOCALAPPDATA%\Microsoft\WinGet\Packages\Cloudflare.cloudflared_*") do (
+        if exist "%%~fP\cloudflared.exe" set "PATH=%%~fP;%PATH%"
+    )
+)
+
 "%binJdk%javac.exe" -encoding UTF-8 -sourcepath src -d "%saida%" src\view\ServidorLocal.java
 if errorlevel 1 exit /b 1
-"%binJdk%java.exe" -cp "%saida%" view.ServidorLocal --whatsapp
+"%binJdk%java.exe" -cp "%saida%" view.ServidorLocal --whatsapp --tunel
 exit /b %errorlevel%
 
 :testar
-"%binJdk%javac.exe" -encoding UTF-8 -sourcepath src -d "%saida%" test\SolicitacaoTeste.java test\ContaDoadorTeste.java test\DoadorSqliteTeste.java test\EstoqueDoadorTeste.java
+"%binJdk%javac.exe" -encoding UTF-8 -sourcepath src -d "%saida%" test\CadastroWhatsAppTeste.java test\TunelSiteTeste.java
 if errorlevel 1 exit /b 1
-for %%T in (SolicitacaoTeste ContaDoadorTeste DoadorSqliteTeste EstoqueDoadorTeste) do (
-    "%binJdk%java.exe" -cp "%saida%" %%T
-    if errorlevel 1 exit /b 1
-)
-exit /b 0
+"%binJdk%java.exe" -cp "%saida%" view.CadastroWhatsAppTeste
+if errorlevel 1 exit /b 1
+"%binJdk%java.exe" -cp "%saida%" view.TunelSiteTeste
+if errorlevel 1 exit /b 1
+node --test chatbot/cadastro.test.js chatbot/receber-mensagem.test.js
+exit /b %errorlevel%

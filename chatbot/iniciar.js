@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { criarCadastro } = require('./cadastro');
+const { criarRecebedor } = require('./receber-mensagem');
+const { criarRascunhos } = require('./rascunhos');
 
 async function consultarJava(rota, campos) {
   const porta = process.env.CONECTA_WHATSAPP_PORTA;
@@ -59,29 +61,23 @@ async function iniciar() {
     },
   });
 
-  const responder = criarCadastro(consultarJava);
-  const filas = new Map();
-  await cliente.onMessage(async (mensagem) => {
-    if (mensagem.fromMe || mensagem.isGroupMsg || mensagem.broadcast ||
-        mensagem.type !== 'chat' || typeof mensagem.body !== 'string' ||
-        !/^\d{1,32}@(c\.us|lid)$/.test(mensagem.from)) {
-      return;
-    }
-
-    const conversa = mensagem.from;
-    const tarefa = (filas.get(conversa) ?? Promise.resolve()).then(async () => {
-      const resposta = await responder(conversa, mensagem.body);
-      if (resposta) {
-        await cliente.sendText(conversa, resposta);
+  const responder = criarCadastro(consultarJava, {
+    rascunhos: criarRascunhos(path.join(pasta, 'rascunhos')),
+    async resolverTelefone(conversa) {
+      try {
+        const contato = await cliente.getPnLidEntry(conversa);
+        return contato?.phoneNumber?._serialized;
+      } catch {
+        return undefined;
       }
-    }).catch(() => console.error('Falha ao processar ou responder a uma mensagem do WhatsApp.'));
-    filas.set(conversa, tarefa);
-    await tarefa;
-    if (filas.get(conversa) === tarefa) {
-      filas.delete(conversa);
-    }
+    },
   });
-  console.log('WhatsApp conectado. De outro número, envie "Oi" ou "teste conecta" em conversa individual.');
+  cliente.onMessage(criarRecebedor({
+    responder,
+    reiniciar: responder.reiniciar,
+    enviar: (conversa, texto) => cliente.sendText(conversa, texto),
+  }));
+  console.log('WhatsApp conectado. Envie uma mensagem nova de outro número para iniciar o atendimento.');
 }
 
 iniciar().catch((erro) => {

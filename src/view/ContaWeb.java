@@ -3,6 +3,7 @@ package view;
 import bo.ExcecaoCadastroInvalido;
 import bo.ContaBO;
 import bo.Solicitacao;
+import bo.SolicitacaoBO;
 import dao.PainelDoacoesDAO;
 import bo.Conta;
 import bo.TipoConta;
@@ -36,10 +37,11 @@ final class ContaWeb {
     private final PainelDoacoesDAO painel;
     private final ContaBO contas;
     private final EstoqueDoadorBO estoque;
+    private final SolicitacaoBO solicitacoes;
     private final Map<String, String> paginas;
     private final Map<String, Sessao> sessoes = new HashMap<>();
 
-    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel,
+    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel, SolicitacaoBO solicitacoes,
              Map<String, List<String>> localidades) throws IOException {
         this.localidades = localidades;
         StringBuilder grupos = new StringBuilder();
@@ -52,6 +54,7 @@ final class ContaWeb {
         this.painel = painel;
         this.contas = contas;
         this.estoque = estoque;
+        this.solicitacoes = solicitacoes;
         this.paginas = Map.of(
                 "/solicitacao", lerArquivo("solicitacao.html"),
                 "/entrar", lerArquivo("entrar.html"),
@@ -74,7 +77,8 @@ final class ContaWeb {
                 requisicao.sendResponseHeaders(404, -1);
                 return;
             }
-            boolean aceitaPost = List.of("/cadastro", "/entrar", "/area-doador", "/solicitacao", "/sair").contains(caminho);
+            boolean aceitaPost = List.of("/cadastro", "/entrar", "/area-doador", "/area-beneficiario",
+                    "/solicitacao", "/sair").contains(caminho);
             boolean aceitaGet = !"/sair".equals(caminho);
             if ("GET".equals(metodo) && aceitaGet) {
                 abrirPagina(requisicao, caminho);
@@ -107,14 +111,7 @@ final class ContaWeb {
                         ? "Material adicionado ao estoque." : "";
                 exibirEstoque(requisicao, sessao, 200, "", aviso);
             } else {
-                try {
-                    String ofertas = linhasPainel(painel.disponiveis());
-                    exibir(requisicao, caminho, 200, Map.of("nome", ServidorLocal.escaparHtml(sessao.nomeCompleto()),
-                            "ofertas", ofertas, "sem-ofertas", ofertas.isEmpty() ? "" : "hidden",
-                            "com-ofertas", ofertas.isEmpty() ? "hidden" : ""));
-                } catch (IOException excecao) {
-                    erroFormulario(requisicao, 503, "Não foi possível consultar os materiais disponíveis.");
-                }
+                exibirAreaBeneficiario(requisicao, sessao, "");
             }
             return;
         }
@@ -152,6 +149,12 @@ final class ContaWeb {
             return;
         }
         Sessao sessao = obterSessao(requisicao);
+        if ("/area-beneficiario".equals(caminho)) {
+            if (beneficiarioAutorizado(requisicao, sessao)) {
+                exibirAreaBeneficiario(requisicao, sessao, contas.gerarCodigoVinculo(sessao.contaId()));
+            }
+            return;
+        }
         if ("/solicitacao".equals(caminho)) {
             if (beneficiarioAutorizado(requisicao, sessao)) alterarSolicitacao(requisicao, sessao, campos);
             return;
@@ -198,6 +201,18 @@ final class ContaWeb {
             return;
         }
         ServidorLocal.redirecionar(requisicao, "/area-doador?estoque=atualizado");
+    }
+
+    private void exibirAreaBeneficiario(HttpExchange requisicao, Sessao sessao, String codigo) throws IOException {
+        try {
+            String ofertas = linhasPainel(painel.disponiveis());
+            exibir(requisicao, "/area-beneficiario", 200, Map.of(
+                    "nome", ServidorLocal.escaparHtml(sessao.nomeCompleto()), "ofertas", ofertas,
+                    "sem-ofertas", ofertas.isEmpty() ? "" : "hidden", "com-ofertas", ofertas.isEmpty() ? "hidden" : "",
+                    "codigo-vinculo", ServidorLocal.escaparHtml(codigo), "codigo-visivel", codigo.isEmpty() ? "hidden" : ""));
+        } catch (IOException excecao) {
+            erroFormulario(requisicao, 503, "Não foi possível consultar os materiais disponíveis.");
+        }
     }
 
     private void exibirEstoque(HttpExchange requisicao, Sessao sessao, int codigo, String erro, String aviso)
@@ -252,16 +267,11 @@ final class ContaWeb {
             switch (campos.getOrDefault("acao", "")) {
                 case "adicionar" -> {
                     String material = campos.getOrDefault("material", "");
-                    if (!EstoqueDoadorBO.MATERIAIS.contains(material)) {
-                        throw new IllegalArgumentException("Selecione um material da lista.");
-                    }
-                    pedido.adicionarItem(material, Integer.parseInt(campos.getOrDefault("quantidade", "")));
+                    solicitacoes.adicionarItem(pedido, material, Integer.parseInt(campos.getOrDefault("quantidade", "")));
                 }
                 case "confirmar" -> {
                     if (!pedido.estaConfirmada()) {
-                        if (pedido.itens().isEmpty()) throw new bo.ExcecaoSolicitacaoVazia();
-                        painel.publicar(sessao.email(), pedido.itens());
-                        pedido.confirmar();
+                        solicitacoes.confirmar(sessao.contaId(), pedido, null);
                     }
                 }
                 case "reiniciar" -> pedido.reiniciar();
@@ -344,7 +354,7 @@ final class ContaWeb {
         sessoes.values().removeIf(sessao -> !sessao.expiraEm().isAfter(agora));
         String identificador = UUID.randomUUID().toString();
         Conta autenticada = conta.get();
-        Sessao sessao = new Sessao(autenticada.email(), autenticada.nomeCompleto(),
+        Sessao sessao = new Sessao(autenticada.id(), autenticada.email(), autenticada.nomeCompleto(),
                 autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao());
         sessoes.put(identificador, sessao);
         definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO);
@@ -416,7 +426,8 @@ final class ContaWeb {
         return Files.readString(Path.of("src", "view", nome), StandardCharsets.UTF_8);
     }
 
-    private record Sessao(String email, String nomeCompleto, TipoConta tipo, Instant expiraEm, Solicitacao rascunho) {
+    private record Sessao(long contaId, String email, String nomeCompleto, TipoConta tipo, Instant expiraEm,
+                          Solicitacao rascunho) {
         private String area() {
             return tipo == TipoConta.DOADOR ? "/area-doador" : "/area-beneficiario";
         }
