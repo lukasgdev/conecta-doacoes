@@ -20,7 +20,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +34,10 @@ import java.util.stream.Collectors;
 final class ContaWeb {
     private static final int DURACAO_SESSAO = 1_800;
     private static final Pattern MARCADOR = Pattern.compile("\\{\\{([a-z-]+)}}");
+    private static final Map<String, String> ROTAS_API = Map.of(
+            "/api/sessao", "GET", "/api/localidades", "GET", "/api/catalogo", "GET",
+            "/api/entrar", "POST", "/api/cadastro", "POST", "/api/sair", "POST",
+            "/api/estoque", "GET, POST", "/api/solicitacoes", "GET, POST", "/api/whatsapp", "POST");
     private final Map<String, List<String>> localidades;
     private final String gruposMunicipios;
     private final PainelDoacoesDAO painel;
@@ -69,6 +75,17 @@ final class ContaWeb {
             String caminho = requisicao.getRequestURI().getPath();
             String metodo = requisicao.getRequestMethod();
 
+            if (caminho.startsWith("/api/")) {
+                atenderFrontend(requisicao, caminho, metodo);
+                return;
+            }
+            if (caminho.startsWith("/frontend/") && "GET".equals(metodo)) {
+                FrontendWeb.servir(requisicao, caminho.substring("/frontend/".length()));
+                return;
+            }
+            if ("GET".equals(metodo) && FrontendWeb.compilado() && abrirFrontend(requisicao, caminho)) {
+                return;
+            }
             if ("/".equals(caminho) && "GET".equals(metodo)) {
                 ServidorLocal.redirecionar(requisicao, "/entrar");
                 return;
@@ -89,6 +106,157 @@ final class ContaWeb {
                 requisicao.sendResponseHeaders(405, -1);
             }
         }
+    }
+
+    private boolean abrirFrontend(HttpExchange requisicao, String caminho) throws IOException {
+        Sessao sessao = obterSessao(requisicao);
+        String entrada = sessao == null ? "/entrar" : sessao.area();
+        String destino = switch (caminho) {
+            case "/" -> entrada;
+            case "/solicitacao" -> sessao != null && sessao.tipo() == TipoConta.BENEFICIARIO ? "/carrinho" : entrada;
+            case "/entrar", "/cadastro" -> sessao == null ? caminho : entrada;
+            case "/area-doador", "/solicitacoes" -> sessao != null && sessao.tipo() == TipoConta.DOADOR ? caminho : entrada;
+            case "/area-beneficiario", "/carrinho" -> sessao != null && sessao.tipo() == TipoConta.BENEFICIARIO ? caminho : entrada;
+            default -> null;
+        };
+        if (destino == null) return false;
+        if (destino.equals(caminho)) {
+            tokenFormulario(requisicao);
+            FrontendWeb.servir(requisicao, "index.html");
+        } else {
+            ServidorLocal.redirecionar(requisicao, destino);
+        }
+        return true;
+    }
+
+    private void atenderFrontend(HttpExchange requisicao, String caminho, String metodo) throws IOException {
+        String permitido = ROTAS_API.get(caminho);
+        if (permitido == null) {
+            FrontendWeb.responder(requisicao, 404, Map.of("error", "Operação inexistente."));
+            return;
+        }
+        if (!List.of(permitido.split(", ")).contains(metodo)) {
+            requisicao.getResponseHeaders().set("Allow", permitido);
+            FrontendWeb.responder(requisicao, 405, Map.of("error", "Método não permitido."));
+            return;
+        }
+        Sessao sessao = obterSessao(requisicao);
+        try {
+            if ("GET".equals(metodo)) {
+                lerFrontend(requisicao, caminho, sessao);
+            } else {
+                Map<String, String> campos = ServidorLocal.lerCampos(requisicao);
+                String token = lerCookie(requisicao, "formulario");
+                if (!token.matches("[0-9a-f-]{36}") || !token.equals(campos.get("token"))) {
+                    throw new FalhaFrontend(403, "Atualize a página e tente novamente.");
+                }
+                gravarFrontend(requisicao, caminho, sessao, campos);
+            }
+        } catch (FalhaFrontend falha) {
+            FrontendWeb.responder(requisicao, falha.codigo, Map.of("error", falha.getMessage()));
+        } catch (ExcecaoCadastroInvalido falha) {
+            FrontendWeb.responder(requisicao, 400, Map.of("error", falha.getMessage(), "errors", falha.erros()));
+        } catch (ExcecaoEmailJaCadastrado falha) {
+            FrontendWeb.responder(requisicao, 409, Map.of("error", falha.getMessage()));
+        } catch (NumberFormatException falha) {
+            FrontendWeb.responder(requisicao, 400, Map.of("error", "Informe um número inteiro válido."));
+        } catch (IllegalArgumentException | IllegalStateException falha) {
+            FrontendWeb.responder(requisicao, 400, Map.of("error", falha.getMessage()));
+        } catch (IOException falha) {
+            FrontendWeb.responder(requisicao, 503, Map.of("error", "Os dados estão indisponíveis. Tente novamente."));
+        }
+    }
+
+    private void lerFrontend(HttpExchange requisicao, String caminho, Sessao sessao) throws IOException {
+        Object dados = switch (caminho) {
+            case "/api/sessao" -> {
+                String csrf = tokenFormulario(requisicao);
+                yield sessao == null ? Map.of("csrf", csrf) : Map.of("csrf", csrf, "user", perfil(sessao));
+            }
+            case "/api/localidades" -> localidades;
+            case "/api/catalogo" -> {
+                exigirPerfil(sessao, TipoConta.BENEFICIARIO);
+                yield solicitacoes.catalogo().stream()
+                        .map(item -> Map.of("name", item.material(), "quantity", item.quantidade())).toList();
+            }
+            case "/api/estoque" -> estoque.listar(exigirPerfil(sessao, TipoConta.DOADOR).email()).stream()
+                    .map(item -> Map.of("name", item.material(), "quantity", item.quantidade())).toList();
+            case "/api/solicitacoes" -> {
+                exigirPerfil(sessao, TipoConta.DOADOR);
+                yield pedidosFrontend();
+            }
+            default -> throw new FalhaFrontend(404, "Operação inexistente.");
+        };
+        FrontendWeb.responder(requisicao, 200, dados);
+    }
+
+    private void gravarFrontend(HttpExchange requisicao, String caminho, Sessao sessao, Map<String, String> campos)
+            throws IOException {
+        Object dados = switch (caminho) {
+            case "/api/entrar" -> {
+                if (sessao != null) throw new FalhaFrontend(409, "Já existe uma sessão ativa.");
+                Conta autenticada = autenticar(campos)
+                        .orElseThrow(() -> new FalhaFrontend(401, "E-mail ou senha incorretos."));
+                yield perfil(criarSessao(requisicao, autenticada));
+            }
+            case "/api/cadastro" -> {
+                if (sessao != null) throw new FalhaFrontend(409, "Saia da conta antes de se cadastrar.");
+                contas.cadastrar(tipoCadastro(campos), dadosCadastro(campos));
+                yield Map.of();
+            }
+            case "/api/sair" -> {
+                encerrarSessao(requisicao);
+                yield Map.of();
+            }
+            case "/api/estoque" -> {
+                registrarMaterial(exigirPerfil(sessao, TipoConta.DOADOR), campos);
+                yield Map.of();
+            }
+            case "/api/solicitacoes" -> Map.of("id",
+                    confirmarCarrinho(exigirPerfil(sessao, TipoConta.BENEFICIARIO), campos));
+            case "/api/whatsapp" -> Map.of("code",
+                    contas.gerarCodigoVinculo(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId()));
+            default -> throw new FalhaFrontend(404, "Operação inexistente.");
+        };
+        FrontendWeb.responder(requisicao, 200, dados);
+    }
+
+    private long confirmarCarrinho(Sessao sessao, Map<String, String> campos) throws IOException {
+        String confirmacao = campos.getOrDefault("confirmacao", "");
+        if (!confirmacao.matches("[0-9a-f-]{36}")) throw new FalhaFrontend(400, "Confirmação inválida.");
+        Long enviada = sessao.confirmacoes().get(confirmacao);
+        if (enviada != null) return enviada;
+
+        Solicitacao pedido = new Solicitacao();
+        for (String material : EstoqueDoadorBO.MATERIAIS) {
+            if (campos.containsKey(material)) {
+                solicitacoes.adicionarItem(pedido, material, Integer.parseInt(campos.get(material)));
+            }
+        }
+        long id = solicitacoes.confirmar(sessao.contaId(), pedido, null);
+        sessao.confirmacoes().put(confirmacao, id);
+        return id;
+    }
+
+    private List<Map<String, Object>> pedidosFrontend() throws IOException {
+        record Pedido(String nome, List<Map<String, Object>> itens) {}
+        Map<String, Pedido> pedidos = new LinkedHashMap<>();
+        for (var linha : painel.solicitados()) {
+            Pedido pedido = pedidos.computeIfAbsent(linha.pedido(), id -> new Pedido(linha.nome(), new ArrayList<>()));
+            pedido.itens().add(Map.of("name", linha.material(), "quantity", linha.quantidade()));
+        }
+        return pedidos.entrySet().stream().map(entrada -> Map.<String, Object>of(
+                "id", entrada.getKey(), "person", entrada.getValue().nome(), "items", entrada.getValue().itens())).toList();
+    }
+
+    private static Map<String, Object> perfil(Sessao sessao) {
+        return Map.of("id", sessao.contaId(), "name", sessao.nomeCompleto(), "role", sessao.tipo().name());
+    }
+
+    private static Sessao exigirPerfil(Sessao sessao, TipoConta tipo) {
+        if (sessao == null) throw new FalhaFrontend(401, "Sua sessão expirou. Entre novamente.");
+        if (sessao.tipo() != tipo) throw new FalhaFrontend(403, "Sua conta não pode executar esta ação.");
+        return sessao;
     }
 
     private void abrirPagina(HttpExchange requisicao, String caminho) throws IOException {
@@ -143,8 +311,7 @@ final class ContaWeb {
         }
 
         if ("/sair".equals(caminho)) {
-            sessoes.remove(lerCookie(requisicao, "sessao"));
-            definirCookie(requisicao, "sessao", "", 0);
+            encerrarSessao(requisicao);
             ServidorLocal.redirecionar(requisicao, "/entrar");
             return;
         }
@@ -188,8 +355,7 @@ final class ContaWeb {
     private void adicionarMaterial(HttpExchange requisicao, Sessao sessao, Map<String, String> campos)
             throws IOException {
         try {
-            int quantidade = Integer.parseInt(campos.getOrDefault("quantidade", ""));
-            estoque.adicionar(sessao.email(), new ItemEstoqueVO(campos.getOrDefault("material", ""), quantidade));
+            registrarMaterial(sessao, campos);
         } catch (NumberFormatException excecao) {
             exibirEstoque(requisicao, sessao, 400, "Informe uma quantidade inteira válida.", "");
             return;
@@ -201,6 +367,11 @@ final class ContaWeb {
             return;
         }
         ServidorLocal.redirecionar(requisicao, "/area-doador?estoque=atualizado");
+    }
+
+    private void registrarMaterial(Sessao sessao, Map<String, String> campos) throws IOException {
+        int quantidade = Integer.parseInt(campos.getOrDefault("quantidade", ""));
+        estoque.adicionar(sessao.email(), new ItemEstoqueVO(campos.getOrDefault("material", ""), quantidade));
     }
 
     private void exibirAreaBeneficiario(HttpExchange requisicao, Sessao sessao, String codigo) throws IOException {
@@ -305,18 +476,14 @@ final class ContaWeb {
     private void cadastrar(HttpExchange requisicao, Map<String, String> campos) throws IOException {
         TipoConta tipo;
         try {
-            tipo = TipoConta.valueOf(campos.getOrDefault("tipo", ""));
+            tipo = tipoCadastro(campos);
         } catch (IllegalArgumentException excecao) {
             erroFormulario(requisicao, 400, "Selecione um tipo de conta válido.");
             return;
         }
 
-        CadastroContaVO cadastro = new CadastroContaVO(
-                campos.get("nome"), campos.get("email"), campos.get("senha"), campos.get("telefone"),
-                campos.get("logradouro"), campos.get("numero"), campos.get("complemento"),
-                campos.get("bairro"), campos.get("cep"), campos.get("municipio"), campos.get("estado"));
         try {
-            contas.cadastrar(tipo, cadastro);
+            contas.cadastrar(tipo, dadosCadastro(campos));
         } catch (ExcecaoCadastroInvalido excecao) {
             exibirCadastroComErros(requisicao, tipo, campos, 400, excecao.erros());
             return;
@@ -325,6 +492,20 @@ final class ContaWeb {
             return;
         }
         ServidorLocal.redirecionar(requisicao, "/entrar?cadastro=" + tipo.name());
+    }
+
+    private static TipoConta tipoCadastro(Map<String, String> campos) {
+        return switch (campos.getOrDefault("tipo", "")) {
+            case "DOADOR" -> TipoConta.DOADOR;
+            case "BENEFICIARIO" -> TipoConta.BENEFICIARIO;
+            default -> throw new IllegalArgumentException("Selecione um tipo de conta válido.");
+        };
+    }
+
+    private static CadastroContaVO dadosCadastro(Map<String, String> campos) {
+        return new CadastroContaVO(campos.get("nome"), campos.get("email"), campos.get("senha"), campos.get("telefone"),
+                campos.get("logradouro"), campos.get("numero"), campos.get("complemento"), campos.get("bairro"),
+                campos.get("cep"), campos.get("municipio"), campos.get("estado"));
     }
 
     private void exibirCadastroComErros(HttpExchange requisicao, TipoConta tipo, Map<String, String> campos,
@@ -342,23 +523,34 @@ final class ContaWeb {
     }
 
     private void entrar(HttpExchange requisicao, Map<String, String> campos) throws IOException {
-        AcessoVO acesso = new AcessoVO(campos.getOrDefault("email", ""), campos.getOrDefault("senha", ""));
-        Optional<Conta> conta = contas.autenticar(acesso);
+        Optional<Conta> conta = autenticar(campos);
         if (conta.isEmpty()) {
             exibir(requisicao, "/entrar", 401, Map.of(
                     "erro", "E-mail ou senha incorretos.",
-                    "email", ServidorLocal.escaparHtml(acesso.email())));
+                    "email", ServidorLocal.escaparHtml(campos.getOrDefault("email", ""))));
             return;
         }
+        ServidorLocal.redirecionar(requisicao, criarSessao(requisicao, conta.get()).area());
+    }
+
+    private Optional<Conta> autenticar(Map<String, String> campos) throws IOException {
+        return contas.autenticar(new AcessoVO(campos.getOrDefault("email", ""), campos.getOrDefault("senha", "")));
+    }
+
+    private Sessao criarSessao(HttpExchange requisicao, Conta autenticada) {
         Instant agora = Instant.now();
         sessoes.values().removeIf(sessao -> !sessao.expiraEm().isAfter(agora));
         String identificador = UUID.randomUUID().toString();
-        Conta autenticada = conta.get();
         Sessao sessao = new Sessao(autenticada.id(), autenticada.email(), autenticada.nomeCompleto(),
-                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao());
+                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao(), new HashMap<>());
         sessoes.put(identificador, sessao);
         definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO);
-        ServidorLocal.redirecionar(requisicao, sessao.area());
+        return sessao;
+    }
+
+    private void encerrarSessao(HttpExchange requisicao) {
+        sessoes.remove(lerCookie(requisicao, "sessao"));
+        definirCookie(requisicao, "sessao", "", 0);
     }
 
     private Sessao obterSessao(HttpExchange requisicao) {
@@ -374,11 +566,7 @@ final class ContaWeb {
     private void exibir(HttpExchange requisicao, String caminho, int codigo,
                         Map<String, String> valores) throws IOException {
         Map<String, String> campos = new HashMap<>(valores);
-        String token = lerCookie(requisicao, "formulario");
-        if (!token.matches("[0-9a-f-]{36}")) {
-            token = UUID.randomUUID().toString();
-            definirCookie(requisicao, "formulario", token, DURACAO_SESSAO);
-        }
+        String token = tokenFormulario(requisicao);
         if ("/cadastro".equals(caminho)) {
             campos.put("ufs", localidades.keySet().stream().map(uf ->
                     "<option" + (uf.equals(valores.get("estado")) ? " selected" : "") + ">" + uf + "</option>")
@@ -392,6 +580,15 @@ final class ContaWeb {
         String html = MARCADOR.matcher(paginas.get(caminho))
                 .replaceAll(marcador -> Matcher.quoteReplacement(campos.getOrDefault(marcador.group(1), "")));
         ServidorLocal.responder(requisicao, codigo, "text/html", html);
+    }
+
+    private String tokenFormulario(HttpExchange requisicao) {
+        String token = lerCookie(requisicao, "formulario");
+        if (!token.matches("[0-9a-f-]{36}")) {
+            token = UUID.randomUUID().toString();
+            definirCookie(requisicao, "formulario", token, DURACAO_SESSAO);
+        }
+        return token;
     }
 
     private String lerCookie(HttpExchange requisicao, String nome) {
@@ -427,9 +624,18 @@ final class ContaWeb {
     }
 
     private record Sessao(long contaId, String email, String nomeCompleto, TipoConta tipo, Instant expiraEm,
-                          Solicitacao rascunho) {
+                          Solicitacao rascunho, Map<String, Long> confirmacoes) {
         private String area() {
             return tipo == TipoConta.DOADOR ? "/area-doador" : "/area-beneficiario";
+        }
+    }
+
+    private static final class FalhaFrontend extends RuntimeException {
+        private final int codigo;
+
+        private FalhaFrontend(int codigo, String mensagem) {
+            super(mensagem);
+            this.codigo = codigo;
         }
     }
 }

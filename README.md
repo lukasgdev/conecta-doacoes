@@ -10,7 +10,7 @@ Projeto de Programação Orientada a Objetos do Bacharelado em Sistemas de Infor
 
 ## Como executar no Windows
 
-Instale o JDK 17 ou superior e deixe o executável [sqlite3](https://www.sqlite.org/download.html) disponível no PATH. Para usar também o WhatsApp, instale o [Node.js 24 LTS com npm](https://nodejs.org/pt/download) e o [Google Chrome](https://www.google.com/chrome/) no computador. Use a instalação padrão do Chrome para que o WPPConnect encontre o navegador.
+Instale o JDK 17 ou superior, o [Node.js 24 com npm](https://nodejs.org/pt/download) e o [sqlite3](https://www.sqlite.org/download.html). Deixe os executáveis disponíveis no PATH. Para usar o WhatsApp, instale também o [Google Chrome](https://www.google.com/chrome/) no local padrão.
 
 Para abrir o site no celular, instale o [cloudflared para Windows](https://developers.cloudflare.com/tunnel/downloads/) e deixe o executável no PATH. Com o WinGet, use `winget install --id Cloudflare.cloudflared --exact` e reabra o terminal depois da instalação.
 
@@ -20,7 +20,7 @@ Na raiz do projeto, execute:
 .\iniciar.cmd
 ```
 
-Também é possível dar dois cliques em `iniciar.cmd`. O script inicia o site, o WhatsApp e o túnel HTTPS. Abra a URL `trycloudflare.com` que aparece no terminal tanto no computador quanto no celular. No computador, [localhost:8080](http://localhost:8080/) também está disponível. Na primeira execução, o npm baixa as dependências do bot enquanto o site já pode ser usado. Use **Ctrl+C** para encerrar os serviços.
+Também é possível dar dois cliques em `iniciar.cmd`. O script instala as dependências do frontend na primeira execução, compila a interface React e inicia o site, o WhatsApp e o túnel HTTPS. Abra a URL `trycloudflare.com` que aparece no terminal tanto no computador quanto no celular. No computador, [localhost:8080](http://localhost:8080/) também está disponível. Use **Ctrl+C** para encerrar os serviços.
 
 ## Vincular e testar o WhatsApp
 
@@ -45,22 +45,24 @@ O catálogo no site exige login. Para contas com senha pendente, o catálogo tam
 
 ## Cadastro e acesso
 
-Em **Crie sua conta**, escolha o perfil de doador ou beneficiário. Os asteriscos identificam os campos obrigatórios e os exemplos orientam o preenchimento. Selecione primeiro a UF para ver os municípios daquele estado. A lista do IBGE está incluída no projeto e funciona offline.
+Na tela de acesso, alterne entre **Entrar** e **Criar conta**. No cadastro, selecione primeiro a UF para ver os municípios daquele estado. A lista do IBGE está incluída no projeto e funciona offline.
 
 O cadastro pelo site exige um e-mail único. No WhatsApp, preencher o e-mail é opcional. Para entrar no site, informe o e-mail e a senha. O sistema abre a área correspondente ao perfil cadastrado.
 
 ## Estoque e solicitações
 
-- **Doador.** Em **Meu estoque de materiais**, escolha o material, informe a quantidade e clique em **Adicionar ao estoque**. Adições do mesmo material somam ao saldo daquele doador. Em **Solicitações dos beneficiários**, consulte o número do pedido, o material, a quantidade e o nome de quem solicitou.
-- **Beneficiário.** Em **Materiais disponíveis**, consulte o material, a quantidade em estoque e o nome de quem está doando. Em **Solicitar materiais**, adicione os itens e suas quantidades. Clique em **Confirmar solicitação** para que os doadores vejam o pedido. Confirmar um pedido não reserva nem desconta unidades do estoque.
+- **Doador.** Em **Estoque**, use **Adicionar material** para somar unidades ao seu saldo. Em **Solicitações**, consulte os pedidos por solicitante e abra **Ver materiais** para ver as quantidades.
+- **Beneficiário.** O **Catálogo** soma as quantidades disponíveis de todos os doadores. Adicione os materiais ao **Carrinho**, ajuste as quantidades e confirme o pedido. A confirmação não reserva nem desconta unidades.
+
+O banco atual não fornece data, hora nem atribuição de pedidos. A interface mostra esses horários com um traço e mantém a ação **Assumir** desativada.
 
 ## Banco local
 
-Na primeira execução, o servidor copia `banco/banco-inicial.sqlite` para `dados-locais/conecta-doacoes.sqlite`. A cada inicialização, aplica [o esquema do banco](banco/esquema.sql) e cria as tabelas ausentes. Bancos anteriores são migrados automaticamente para aceitar e-mails opcionais, preservando as contas e seus vínculos, estoques e solicitações. No site, o rascunho de uma solicitação fica na sessão do beneficiário.
+Na primeira execução, o servidor copia `banco/banco-inicial.sqlite` para `dados-locais/conecta-doacoes.sqlite`. A cada inicialização, aplica [o esquema do banco](banco/esquema.sql) e cria as tabelas ausentes. Bancos anteriores são migrados automaticamente para aceitar e-mails opcionais, preservando as contas e seus vínculos, estoques e solicitações. No site, o carrinho fica na aba do beneficiário até a confirmação do pedido ou a saída da conta.
 
 ## Camadas e padrões
 
-- **View.** Apresenta os formulários em HTML, recebe os dados e controla a sessão local.
+- **View.** O Java serve a interface React de `frontend/`, recebe os dados e controla a sessão local.
 - **VO.** Transporta os campos de cadastro, acesso e estoque.
 - **BO.** Valida os dados, protege a senha, confere as credenciais e valida os materiais e as quantidades. `Conta` acrescenta o tipo, o endereço e o hash da senha aos dados comuns de `Usuario`.
 - **DAO.** Grava contas, saldos por doador e itens de pedidos confirmados. Consulta os materiais disponíveis e as solicitações com os nomes dos respectivos titulares.
@@ -79,4 +81,4 @@ Para rodar os testes de cadastro, catálogo, pedidos e perfil, execute na raiz d
 
 O teste Java usa um SQLite temporário. Os testes do chat simulam as mensagens sem abrir uma sessão do WhatsApp.
 
-Para verificar o fluxo pela interface, abra duas sessões de navegador, uma para cada perfil. Adicione um material ao estoque do doador e atualize a área do beneficiário para conferir o nome e a quantidade. Em seguida, confirme um pedido na sessão do beneficiário e atualize a área do doador para conferir os itens e o solicitante.
+Para verificar o fluxo pela interface, abra duas sessões de navegador, uma para cada perfil. Adicione um material ao estoque do doador e confira a quantidade no catálogo do beneficiário. Confirme um pedido pelo carrinho e abra **Solicitações** na sessão do doador para conferir o solicitante e os itens.

@@ -22,6 +22,18 @@ set "saida=compilacao"
 if not exist "%saida%" mkdir "%saida%" || exit /b 1
 if /i "%~1"=="testar" goto testar
 
+where npm.cmd >nul 2>&1
+if errorlevel 1 (
+    echo npm nao encontrado. Instale o Node.js 24 com npm.
+    exit /b 1
+)
+if not exist "frontend\node_modules\.bin\vite.cmd" (
+    call npm.cmd --prefix frontend ci --no-audit --no-fund
+    if errorlevel 1 exit /b 1
+)
+call npm.cmd --prefix frontend run build
+if errorlevel 1 exit /b 1
+
 where cloudflared.exe >nul 2>&1
 if errorlevel 1 (
     for /d %%P in ("%LOCALAPPDATA%\Microsoft\WinGet\Packages\Cloudflare.cloudflared_*") do (

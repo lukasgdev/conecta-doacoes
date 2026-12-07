@@ -9,6 +9,16 @@
 - Disponibilizou o cadastro, o login e a área do beneficiário na interface web. O estoque ficou restrito ao perfil de doador. [Commit `f3133c9`](https://github.com/lukasgdev/conecta-doacoes/commit/f3133c99c3b2cecb7e954f322e278f21c52d3fa6)
 - Reutilizou o padrão Adapter por meio de `AdaptadorSqlite` e recriou o banco local vazio com a tabela compartilhada. Validou o cadastro, o login e as permissões de estoque em ambiente temporário. [Commit `f3133c9`](https://github.com/lukasgdev/conecta-doacoes/commit/f3133c99c3b2cecb7e954f322e278f21c52d3fa6)
 
+- A interface web passou a usar React e Vite, com componentes do shadcn/ui e do Radix UI e transições do Framer Motion. A camada web em Java passou a servir a interface e a conectá-la às operações existentes de conta, estoque e pedidos.
+- A paleta em verde e laranja segue a logomarca em aquarela. A marca foi ajustada para caber na barra lateral. O cabeçalho do Catálogo usa a logomarca, o do Carrinho mostra os elefantes com corações, o do Estoque traz o elefante com a lanterna e o de Solicitações reúne as três ilustrações.
+- Entrar e Criar conta passaram a compartilhar a mesma tela. A logomarca e o texto motivacional ficam ao lado do formulário. O cartão mantém a largura ao alternar entre os dois estados, e a tela de acesso ficou sem cabeçalho superior.
+- O cadastro ganhou máscaras de telefone e CEP. Os seletores de UF e município ficam na mesma linha e têm barra de rolagem. A lista de municípios acompanha a UF selecionada.
+- O Catálogo passou a exibir os materiais em cartões com foto e saldo total disponível na plataforma, sem identificar os doadores. Os materiais entram no Carrinho pelo Catálogo, e o acesso ao Carrinho fica no menu.
+- O Carrinho substituiu a tela de Solicitar materiais. Cada cartão apresenta a foto, a descrição e a quantidade do material. O beneficiário pode ajustar as quantidades, remover itens e confirmar o pedido.
+- Estoque e Solicitações ficaram em telas separadas. A tabela de Estoque contém descrição, quantidade, data e hora da última atualização. Os filtros de descrição, quantidade e hora permitem pesquisar, marcar várias opções e selecionar todos os valores. As opções marcadas permanecem selecionadas ao mudar a busca.
+- O filtro de data do Estoque permite escolher o início e o fim do período no calendário. Após escolher o início, o verde-claro acompanha o mouse ou as setas do teclado. Ao confirmar a data final, os dias do intervalo são destacados em sequência.
+- A tabela de Solicitações reúne número do pedido, nome do solicitante, link **Ver materiais**, data, hora e ação. O link abre os itens e suas quantidades. A ação **Assumir** aparece com o ícone de uma mão segurando um livro e fica desativada enquanto a atribuição de pedidos estiver indisponível. A interface exibe um traço quando o servidor não fornece data ou hora.
+
 ## Abel Lucas Cavalcante de Melo
 
 - Desenvolveu o HTML e o CSS das telas de cadastro e login em paralelo à implementação em Java. Os formulários enviavam os dados ao servidor para validar o cadastro ou conferir as credenciais. O CSS definia o layout e a aparência dos campos e botões. [Commit `868f4e8`](https://github.com/lukasgdev/conecta-doacoes/commit/868f4e8d1f17d0433c103e62cef4b08780e6a3fe)
