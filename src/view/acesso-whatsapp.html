@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="formulario" content="{{token}}">
+    <link rel="stylesheet" href="/conta.css">
+    <title>Acesso pelo WhatsApp | ConectaDoações</title>
+</head>
+<body>
+    <main>
+        <h1>Acesso pelo WhatsApp</h1>
+        <p id="estado" role="status">Abrindo o catálogo…</p>
+        <noscript>Ative o JavaScript para abrir o link de acesso.</noscript>
+    </main>
+    <script>
+        async function abrirCatalogo() {
+            const codigo = window.location.hash.slice(1);
+            window.history.replaceState(null, "", "/acesso-whatsapp");
+            const estado = document.getElementById("estado");
+            if (!/^[A-Za-z0-9_-]{43}$/.test(codigo)) {
+                estado.textContent = "Peça um novo link de acesso pelo WhatsApp.";
+                return;
+            }
+
+            const token = document.querySelector('meta[name="formulario"]').content;
+            try {
+                const resposta = await fetch("/api/acesso-whatsapp", {
+                    method: "POST",
+                    body: new URLSearchParams({ token, codigo }),
+                });
+                if (resposta.ok) {
+                    window.location.replace("/area-beneficiario");
+                    return;
+                }
+                estado.textContent = resposta.status === 401
+                    ? "Este link expirou ou já foi usado. Peça outro pelo WhatsApp."
+                    : "Não foi possível abrir o catálogo. Peça outro link pelo WhatsApp.";
+            } catch {
+                estado.textContent = "Não foi possível abrir o catálogo. Peça outro link pelo WhatsApp.";
+            }
+        }
+
+        abrirCatalogo();
+    </script>
+</body>
+</html>

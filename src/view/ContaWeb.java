@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -37,7 +38,8 @@ final class ContaWeb {
     private static final Map<String, String> ROTAS_API = Map.of(
             "/api/sessao", "GET", "/api/localidades", "GET", "/api/catalogo", "GET",
             "/api/entrar", "POST", "/api/cadastro", "POST", "/api/sair", "POST",
-            "/api/estoque", "GET, POST", "/api/solicitacoes", "GET, POST", "/api/whatsapp", "POST");
+            "/api/estoque", "GET, POST", "/api/solicitacoes", "GET, POST", "/api/whatsapp", "POST",
+            "/api/acesso-whatsapp", "POST");
     private final Map<String, List<String>> localidades;
     private final String gruposMunicipios;
     private final PainelDoacoesDAO painel;
@@ -45,7 +47,7 @@ final class ContaWeb {
     private final EstoqueDoadorBO estoque;
     private final SolicitacaoBO solicitacoes;
     private final Map<String, String> paginas;
-    private final Map<String, Sessao> sessoes = new HashMap<>();
+    private final Map<String, Sessao> sessoes = new ConcurrentHashMap<>();
 
     ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel, SolicitacaoBO solicitacoes,
              Map<String, List<String>> localidades) throws IOException {
@@ -67,6 +69,7 @@ final class ContaWeb {
                 "/cadastro", lerArquivo("cadastro.html"),
                 "/area-doador", lerArquivo("area-doador.html"),
                 "/area-beneficiario", lerArquivo("area-beneficiario.html"),
+                "/acesso-whatsapp", lerArquivo("acesso-whatsapp.html"),
                 "/conta.css", lerArquivo("conta.css"));
     }
 
@@ -74,6 +77,17 @@ final class ContaWeb {
         try (requisicao) {
             String caminho = requisicao.getRequestURI().getPath();
             String metodo = requisicao.getRequestMethod();
+
+            if ("/acesso-whatsapp".equals(caminho)) {
+                if ("GET".equals(metodo)) {
+                    requisicao.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+                    exibir(requisicao, caminho, 200, Map.of());
+                } else {
+                    requisicao.getResponseHeaders().set("Allow", "GET");
+                    requisicao.sendResponseHeaders(405, -1);
+                }
+                return;
+            }
 
             if (caminho.startsWith("/api/")) {
                 atenderFrontend(requisicao, caminho, metodo);
@@ -198,6 +212,13 @@ final class ContaWeb {
                 Conta autenticada = autenticar(campos)
                         .orElseThrow(() -> new FalhaFrontend(401, "E-mail ou senha incorretos."));
                 yield perfil(criarSessao(requisicao, autenticada));
+            }
+            case "/api/acesso-whatsapp" -> {
+                Conta autenticada = contas.consumirAcessoWhatsApp(campos.get("codigo"),
+                                requisicao.getRequestHeaders().getFirst("Origin"))
+                        .orElseThrow(() -> new FalhaFrontend(401, "Peça um novo link de acesso pelo WhatsApp."));
+                sessoes.remove(lerCookie(requisicao, "sessao"));
+                yield perfil(criarSessao(requisicao, autenticada, true));
             }
             case "/api/cadastro" -> {
                 if (sessao != null) throw new FalhaFrontend(409, "Saia da conta antes de se cadastrar.");
@@ -538,13 +559,17 @@ final class ContaWeb {
     }
 
     private Sessao criarSessao(HttpExchange requisicao, Conta autenticada) {
+        return criarSessao(requisicao, autenticada, false);
+    }
+
+    private Sessao criarSessao(HttpExchange requisicao, Conta autenticada, boolean seguro) {
         Instant agora = Instant.now();
         sessoes.values().removeIf(sessao -> !sessao.expiraEm().isAfter(agora));
         String identificador = UUID.randomUUID().toString();
         Sessao sessao = new Sessao(autenticada.id(), autenticada.email(), autenticada.nomeCompleto(),
                 autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao(), new HashMap<>());
         sessoes.put(identificador, sessao);
-        definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO);
+        definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO, seguro);
         return sessao;
     }
 
@@ -604,8 +629,12 @@ final class ContaWeb {
     }
 
     private void definirCookie(HttpExchange requisicao, String nome, String valor, int duracao) {
+        definirCookie(requisicao, nome, valor, duracao, false);
+    }
+
+    private void definirCookie(HttpExchange requisicao, String nome, String valor, int duracao, boolean seguro) {
         requisicao.getResponseHeaders().add("Set-Cookie", nome + "=" + valor
-                + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + duracao);
+                + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + duracao + (seguro ? "; Secure" : ""));
     }
 
     private void erroFormulario(HttpExchange requisicao, int codigo, String mensagem) throws IOException {

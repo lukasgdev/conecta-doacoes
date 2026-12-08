@@ -7,6 +7,7 @@ import bo.Solicitacao;
 import bo.SolicitacaoBO;
 import com.sun.net.httpserver.HttpExchange;
 import vo.CadastroContaVO;
+import vo.ResultadoVinculoWhatsApp;
 import vo.SolicitacaoResumoVO;
 
 import java.io.IOException;
@@ -53,8 +54,12 @@ final class ContaWhatsApp {
                     return;
                 }
                 switch (caminho) {
-                    case "/consulta" -> responder(requisicao, 200,
-                            contas.conversaCadastrada(conversa) ? "cadastrada" : "nova");
+                    case "/consulta" -> {
+                        var resultado = contas.consultarOuVincularWhatsApp(
+                                conversa, campos.get("remetente"), campos.get("varianteConfirmada"));
+                        requisicao.getResponseHeaders().set("X-Conecta-Vinculo", resultado.name());
+                        responder(requisicao, 200, resultado == ResultadoVinculoWhatsApp.CADASTRADA ? "cadastrada" : "nova");
+                    }
                     case "/cadastro/validar" -> {
                         boolean revisarMunicipio = contas.validarCampoWhatsApp(campos.getOrDefault("campo", ""),
                                 campos.get("valor"), campos.get("estado"), campos.get("municipio"));
@@ -80,7 +85,7 @@ final class ContaWhatsApp {
                         responder(requisicao, atualizado ? 200 : 403, atualizado
                                 ? "Cadastro atualizado!" : "Vincule sua conta primeiro.");
                     }
-                    case "/catalogo", "/solicitacoes", "/solicitacao" ->
+                    case "/catalogo", "/solicitacoes", "/solicitacao", "/acesso-site" ->
                             atenderBeneficiario(requisicao, caminho, conversa, campos);
                     default -> responder(requisicao, 404, "Operação inexistente.");
                 }
@@ -105,6 +110,10 @@ final class ContaWhatsApp {
         }
         long contaId = perfil.get().conta().id();
         switch (caminho) {
+            case "/acesso-site" -> {
+                var link = contas.gerarAcessoWhatsApp(perfil.get(), conversa, enderecoSite.get());
+                responder(requisicao, link.isPresent() ? 200 : 503, link.map(Object::toString).orElse(""));
+            }
             case "/catalogo" -> responder(requisicao, 200, solicitacoes.catalogo().stream()
                     .map(item -> URLEncoder.encode(item.material(), StandardCharsets.UTF_8) + "|" + item.quantidade())
                     .collect(Collectors.joining("\n")));

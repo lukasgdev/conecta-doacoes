@@ -3,6 +3,7 @@ package dao;
 import bo.Conta;
 import bo.TipoConta;
 import vo.PerfilWhatsAppVO;
+import vo.ResultadoVinculoWhatsApp;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.Optional;
@@ -64,6 +65,30 @@ public final class ContaSqliteDAO implements ContaDAO {
                 ON CONFLICT DO NOTHING;
                 SELECT changes();
                 """.formatted(AdaptadorSqlite.literalTexto(conversa), contaId)));
+    }
+
+    @Override
+    public ResultadoVinculoWhatsApp vincularBeneficiarioPorTelefone(String conversa, String telefone, String variante)
+            throws IOException {
+        String identificador = AdaptadorSqlite.literalTexto(conversa);
+        String filtro = "tipo = 'BENEFICIARIO' AND telefone IN ("
+                + AdaptadorSqlite.literalTexto(telefone) + ", " + AdaptadorSqlite.literalTexto(variante) + ")";
+        String resultado = sqlite.executar("""
+                BEGIN IMMEDIATE;
+                INSERT INTO contas_whatsapp (conversa, conta_id, receber_avisos)
+                SELECT %s, MIN(id), 0 FROM contas
+                WHERE %s
+                HAVING COUNT(*) = 1
+                ON CONFLICT DO NOTHING;
+                SELECT CASE
+                    WHEN EXISTS (SELECT 1 FROM contas_whatsapp WHERE conversa = %s) THEN 'CADASTRADA'
+                    WHEN COUNT(*) > 1 THEN 'CORRESPONDENCIA_AMBIGUA'
+                    WHEN COUNT(*) = 1 THEN 'CONTA_JA_VINCULADA'
+                    ELSE 'SEM_CORRESPONDENCIA'
+                END FROM contas WHERE %s;
+                COMMIT;
+                """.formatted(identificador, filtro, identificador, filtro));
+        return ResultadoVinculoWhatsApp.valueOf(resultado);
     }
 
     @Override

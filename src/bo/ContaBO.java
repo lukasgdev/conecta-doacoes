@@ -4,11 +4,19 @@ import dao.ContaDAO;
 import vo.AcessoVO;
 import vo.CadastroContaVO;
 import vo.PerfilWhatsAppVO;
+import vo.ResultadoVinculoWhatsApp;
 
 import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.text.Normalizer;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +28,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 public final class ContaBO {
+    private static final long DURACAO_LINK_WHATSAPP = 300;
     private static final Set<String> UFS_VALIDAS = Set.of(
             "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO",
             "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
@@ -31,14 +40,24 @@ public final class ContaBO {
     private final String hashSemConta;
     private final Map<String, List<String>> localidades;
     private final Map<String, CodigoVinculo> codigosVinculo = new HashMap<>();
+    private final Map<String, AcessoWhatsApp> acessosWhatsApp = new HashMap<>();
+    private final SecureRandom aleatorio = new SecureRandom();
+    private final Clock relogio;
 
     private record CodigoVinculo(long contaId, Instant expiraEm) {}
 
+    private record AcessoWhatsApp(long contaId, String conversa, URI origem, Instant expiraEm) {}
+
     public ContaBO(ContaDAO contas, ProtecaoSenha protecaoSenha, Map<String, List<String>> localidades) {
+        this(contas, protecaoSenha, localidades, Clock.systemUTC());
+    }
+
+    public ContaBO(ContaDAO contas, ProtecaoSenha protecaoSenha, Map<String, List<String>> localidades, Clock relogio) {
         this.contas = contas;
         this.protecaoSenha = protecaoSenha;
         this.localidades = Map.copyOf(localidades);
         this.hashSemConta = protecaoSenha.gerarHash("conta inexistente");
+        this.relogio = relogio;
     }
 
     public void cadastrar(TipoConta tipo, CadastroContaVO dados) throws IOException {
@@ -53,6 +72,82 @@ public final class ContaBO {
 
     public Optional<PerfilWhatsAppVO> perfilWhatsApp(String conversa) throws IOException {
         return contas.buscarPelaConversa(conversa);
+    }
+
+    public ResultadoVinculoWhatsApp consultarOuVincularWhatsApp(String conversa, String remetente, String varianteConfirmada)
+            throws IOException {
+        if (contas.conversaCadastrada(conversa)) return ResultadoVinculoWhatsApp.CADASTRADA;
+        String identificador = conversa.endsWith("@c.us") ? conversa : remetente;
+        String telefone = telefoneDoWhatsApp(identificador);
+        if (telefone.isEmpty()) return ResultadoVinculoWhatsApp.SEM_TELEFONE;
+        String variante = telefoneDoWhatsApp(varianteConfirmada);
+        if (variante.isEmpty() || !variante.equals(Telefone.varianteBrasileira(telefone))) variante = telefone;
+        return contas.vincularBeneficiarioPorTelefone(conversa, telefone, variante);
+    }
+
+    private static String telefoneDoWhatsApp(String identificador) {
+        if (identificador == null || !identificador.matches("[1-9][0-9]{9,14}@c\\.us")) return "";
+        return Telefone.normalizar("+" + identificador.substring(0, identificador.indexOf('@')));
+    }
+
+    public synchronized Optional<URI> gerarAcessoWhatsApp(PerfilWhatsAppVO perfil, String conversa, String endereco) {
+        URI origem = origemHttps(endereco);
+        if (origem == null) return Optional.empty();
+
+        long contaId = perfil.conta().id();
+        Instant agora = relogio.instant();
+        acessosWhatsApp.values().removeIf(acesso -> acesso.contaId() == contaId || !acesso.expiraEm().isAfter(agora));
+        byte[] bytes = new byte[32];
+        aleatorio.nextBytes(bytes);
+        String codigo = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        acessosWhatsApp.put(hashAcesso(codigo),
+                new AcessoWhatsApp(contaId, conversa, origem, agora.plusSeconds(DURACAO_LINK_WHATSAPP)));
+        return Optional.of(origem.resolve("/acesso-whatsapp#" + codigo));
+    }
+
+    public synchronized Optional<Conta> consumirAcessoWhatsApp(String codigo, String origem) throws IOException {
+        if (codigo == null || !codigo.matches("[A-Za-z0-9_-]{43}")) return Optional.empty();
+
+        String hash = hashAcesso(codigo);
+        AcessoWhatsApp acesso = acessosWhatsApp.get(hash);
+        if (acesso == null) return Optional.empty();
+        if (!acesso.expiraEm().isAfter(relogio.instant())) {
+            acessosWhatsApp.remove(hash);
+            return Optional.empty();
+        }
+        if (!acesso.origem().toString().equals(origem)) return Optional.empty();
+
+        Optional<Conta> conta = perfilWhatsApp(acesso.conversa()).map(PerfilWhatsAppVO::conta)
+                .filter(candidata -> candidata.id() == acesso.contaId());
+        acessosWhatsApp.remove(hash);
+        return conta;
+    }
+
+    private static URI origemHttps(String endereco) {
+        if (endereco == null || endereco.isBlank()) return null;
+        try {
+            URI url = URI.create(endereco);
+            String host = url.getHost();
+            if (!"https".equalsIgnoreCase(url.getScheme()) || host == null || url.getUserInfo() != null ||
+                    url.getRawQuery() != null || url.getRawFragment() != null ||
+                    (!url.getPath().isEmpty() && !"/".equals(url.getPath())) ||
+                    url.getPort() == 0 || url.getPort() > 65535) return null;
+            host = host.toLowerCase(Locale.ROOT);
+            if ("localhost".equals(host) || host.startsWith("127.") || "[::1]".equals(host)) return null;
+            int porta = url.getPort();
+            return URI.create("https://" + host + (porta == -1 || porta == 443 ? "" : ":" + porta));
+        } catch (IllegalArgumentException erro) {
+            return null;
+        }
+    }
+
+    private static String hashAcesso(String codigo) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(codigo.getBytes(StandardCharsets.US_ASCII));
+            return Base64.getEncoder().encodeToString(hash);
+        } catch (NoSuchAlgorithmException erro) {
+            throw new IllegalStateException("SHA-256 indisponível.", erro);
+        }
     }
 
     public synchronized String gerarCodigoVinculo(long contaId) {
@@ -123,7 +218,7 @@ public final class ContaBO {
     private Conta prepararConta(long id, TipoConta tipo, CadastroContaVO dados, boolean comSenha) {
         String nome = limpar(dados.nomeCompleto());
         String email = normalizarEmail(dados.email());
-        String telefone = limpar(dados.telefone());
+        String telefone = Telefone.normalizar(dados.telefone());
         String logradouro = limpar(dados.logradouro());
         String numero = limpar(dados.numero());
         String complemento = limpar(dados.complemento());
@@ -136,7 +231,7 @@ public final class ContaBO {
         List<String> erros = new ArrayList<>(Stream.of(
                 erroCampo("nome", nome, estado, comSenha),
                 erroCampo("email", email, estado, comSenha),
-                erroCampo("telefone", telefone, estado, comSenha),
+                id == 0 ? erroCampo("telefone", telefone, estado, comSenha) : null,
                 erroCampo("logradouro", logradouro, estado, comSenha),
                 erroCampo("numero", numero, estado, comSenha),
                 erroCampo("complemento", complemento, estado, comSenha),
@@ -160,7 +255,7 @@ public final class ContaBO {
                 tipo,
                 nome,
                 email,
-                telefone,
+                telefone.isEmpty() ? limpar(dados.telefone()) : telefone,
                 logradouro,
                 numeroNormalizado,
                 complemento,
@@ -178,11 +273,8 @@ public final class ContaBO {
                     ? "Informe o nome completo com até 150 caracteres." : null;
             case "email" -> (emailObrigatorio || !valor.isEmpty()) && !emailValido(valor)
                     ? "Informe um e-mail válido com até 254 caracteres." : null;
-            case "telefone" -> {
-                int digitos = valor.replaceAll("[^0-9]", "").length();
-                yield !valor.matches("[0-9+() .-]{10,30}") || digitos < 10 || digitos > 15
-                        ? "Informe um telefone com DDD e de 10 a 15 dígitos." : null;
-            }
+            case "telefone" -> Telefone.normalizar(valor).isEmpty()
+                    ? "Informe um telefone com DDD ou no formato internacional, começando com +." : null;
             case "logradouro" -> valor.isEmpty() || valor.length() > 200
                     ? "Informe o logradouro com até 200 caracteres." : null;
             case "numero" -> !valor.matches("[0-9A-Za-z/-]{1,20}")

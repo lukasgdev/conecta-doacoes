@@ -20,18 +20,24 @@ Na raiz do projeto, execute:
 .\iniciar.cmd
 ```
 
-Também é possível dar dois cliques em `iniciar.cmd`. O script instala as dependências do frontend na primeira execução, compila a interface React e inicia o site, o WhatsApp e o túnel HTTPS. Abra a URL `trycloudflare.com` que aparece no terminal tanto no computador quanto no celular. No computador, [localhost:8080](http://localhost:8080/) também está disponível. Use **Ctrl+C** para encerrar os serviços.
+Também é possível dar dois cliques em `iniciar.cmd`. O script instala as dependências do frontend na primeira execução e compila a interface React. Assim que o site subir, abra [localhost:8080](http://localhost:8080/) no computador. O terminal inicia o WhatsApp automaticamente quando o link HTTPS ficar pronto. O mesmo link abre o site no computador e no celular. Use **Ctrl+C** para encerrar os serviços.
 
 ## Vincular e testar o WhatsApp
 
 1. Escolha qual número vai responder pelo projeto. No celular desse número, abra o WhatsApp e vá a **Dispositivos conectados → Conectar um dispositivo**. No Android, essa opção fica no menu de três pontos. No iPhone, fica em Configurações.
 2. Escaneie o QR Code exibido no terminal do computador. Aguarde a mensagem **WhatsApp conectado**.
-3. De **outro número**, envie uma mensagem nova em uma conversa individual depois que o terminal indicar que o WhatsApp está conectado. Escolha **Cadastrar pelo WhatsApp**, **Cadastrar pelo site** ou **Vincular conta do site**. Para vincular uma conta existente, entre na área do beneficiário no site, gere o código e envie-o ao bot em até 10 minutos.
-4. Na próxima execução, o programa reaproveita a sessão em `dados-locais/whatsapp/`. Para revogar o acesso, abra **Dispositivos conectados** no celular do bot, selecione o dispositivo do teste e toque em **Desconectar**. Ao iniciar novamente, aparecerá um novo QR Code.
+3. De **outro número**, envie uma mensagem nova em uma conversa individual depois que o terminal indicar que o WhatsApp está conectado. Se o número corresponder a uma única conta de beneficiário disponível, o bot vincula a conversa automaticamente. Quando o vínculo automático não for possível, use **Cadastrar pelo WhatsApp**, **Cadastrar pelo site** ou **Vincular conta do site**. Para vincular manualmente uma conta existente, gere o código na área do beneficiário e envie-o ao bot em até 10 minutos.
+4. Na próxima execução, o programa reaproveita a sessão em `dados-locais/whatsapp/`. Para revogar o acesso, abra **Dispositivos conectados** no celular do bot, selecione o dispositivo do teste e toque em **Desconectar**.
+
+Se você abrir o cadastro pelo site a partir do bot, mande outra mensagem depois de concluir. Quando o WhatsApp identificar o mesmo número com ou sem o nono dígito, o vínculo também pode ser feito automaticamente. O terminal informa a causa de uma falha de vínculo sem exibir telefones.
+
+Se o WPPConnect não conseguir sincronizar a sessão salva e exibir `Phone not connected`, o terminal pergunta **Gerar um novo QR Code? [s/N]**. Digite **s** para guardar o perfil antigo e vincular o celular na mesma janela. Pressione **Enter** para preservar a sessão e deixar o site rodando sem o bot. O banco SQLite e os rascunhos são preservados nos dois casos.
+
+O bot só responde a mensagens novas recebidas em conversas individuais depois que a conexão estiver pronta. Mensagens anteriores à inicialização ou à reconexão são ignoradas. Após 30 minutos sem mensagens, o atendimento reinicia em silêncio e aguarda novo contato.
 
 Se apenas o site iniciar, confira se `node --version` e `npm.cmd --version` funcionam no PowerShell, se o Chrome está instalado e se o computador tem acesso à internet. Depois de corrigir o problema, encerre o projeto e abra `iniciar.cmd` novamente. Cada instalação do GitHub cria sua própria sessão local.
 
-Durante o cadastro pelo WhatsApp, o bot valida cada resposta antes de passar à próxima pergunta. Use **Pular** para deixar o e-mail ou o complemento em branco, **Corrigir** para mudar um dado no resumo ou **Cancelar** para descartar o rascunho. Quando o WhatsApp fornecer o número do remetente, ele aparece como telefone de contato. As contas criadas pelo chat ficam com a senha do site pendente. A opção de receber avisos é registrada para quando o envio de notificações estiver disponível.
+Durante o cadastro pelo WhatsApp, o bot valida cada resposta antes de passar à próxima pergunta. Use **Pular** para deixar o e-mail ou o complemento em branco, **Corrigir** para mudar um dado no resumo ou **Cancelar** para descartar o rascunho. Quando o WhatsApp fornecer o número do remetente, ele aparece como telefone de contato. O sistema salva números brasileiros em formato internacional, como `+5582999999999`. A opção de receber avisos é registrada para quando o envio de notificações estiver disponível.
 
 **Menu** volta às opções e **Sair** encerra o atendimento. Depois de 30 minutos sem mensagens, o bot volta ao menu na próxima interação. A pausa, esses comandos e o reinício do projeto preservam os rascunhos em `dados-locais/whatsapp/rascunhos/`. Ao retornar, o bot oferece retomar o cadastro ou mostra o pedido em andamento quando você escolhe **Nova solicitação**. O SQLite recebe apenas os cadastros e pedidos concluídos e confirmados. O comando **teste conecta** verifica a conexão.
 
@@ -39,15 +45,15 @@ Se estiver aguardando um código de vínculo, use **Voltar** para retornar ao me
 
 O menu inicial da conta vinculada oferece **Ver catálogo**, **Minhas solicitações**, **Nova solicitação** e **Atualizar cadastro**. O catálogo mostra no chat até cinco materiais com maior saldo e oferece **Ver catálogo no site** ou **Mais opções** para acessar as demais ações. Em **Nova solicitação**, os materiais, **Outros materiais** e **Abrir catálogo no site** têm números. Em qualquer etapa do pedido, envie **0**, **Voltar** ou **Menu** para retornar ao menu principal com o rascunho preservado. O histórico mostra os pedidos da conta, inclusive os feitos pelo site, com o status **Aguardando aceite**.
 
-O bot usa automaticamente a URL HTTPS nos links. O túnel é público e temporário. Ao reiniciar, use o endereço novo que aparece no terminal. Se o túnel falhar, o site no computador e o atendimento pelo WhatsApp continuam disponíveis. Quem já tem um endereço HTTPS configurado pode informar `CONECTA_SITE_URL` antes de iniciar para usar esse endereço.
+O túnel é público e temporário. O projeto espera pelo endereço por até quatro minutos em segundo plano e exibe o link assim que a verificação HTTPS passar. Se houver falha de conexão por QUIC, o projeto pode tentar novamente por HTTP/2 dentro do mesmo prazo. Se o endereço falhar na inicialização, o terminal informa a causa, o WhatsApp fica desligado e o site local continua disponível. Se o HTTPS cair depois de o bot iniciar, os links ficam temporariamente indisponíveis. Quem já tem um endereço HTTPS configurado pode informar `CONECTA_SITE_URL` antes de iniciar. O projeto verifica esse endereço pelo mesmo processo.
 
-O catálogo no site exige login. Para contas com senha pendente, o catálogo também está disponível na opção **WhatsApp**.
+Para abrir o catálogo com a conta vinculada, escolha **Ver catálogo no site** no bot. O link HTTPS abre o catálogo na mesma conta e é de uso único, válido por cinco minutos. Funciona mesmo para beneficiários cadastrados pelo WhatsApp sem e-mail ou senha. Se o link expirar, peça outro pelo bot.
 
 ## Cadastro e acesso
 
 Na tela de acesso, alterne entre **Entrar** e **Criar conta**. No cadastro, selecione primeiro a UF para ver os municípios daquele estado. A lista do IBGE está incluída no projeto e funciona offline.
 
-O cadastro pelo site exige um e-mail único. No WhatsApp, preencher o e-mail é opcional. Para entrar no site, informe o e-mail e a senha. O sistema abre a área correspondente ao perfil cadastrado.
+O cadastro pelo site exige um e-mail único. Na tela **Entrar**, informe o e-mail e a senha para abrir a área correspondente ao seu perfil. No WhatsApp, preencher o e-mail é opcional, e o beneficiário pode usar o link temporário do bot para entrar no site. Confira o telefone ao se cadastrar pelo site, pois o titular desse número pode obter acesso pelo WhatsApp quando a conta for vinculada automaticamente.
 
 ## Estoque e solicitações
 
@@ -58,7 +64,9 @@ O banco atual não fornece data, hora nem atribuição de pedidos. A interface m
 
 ## Banco local
 
-Na primeira execução, o servidor copia `banco/banco-inicial.sqlite` para `dados-locais/conecta-doacoes.sqlite`. A cada inicialização, aplica [o esquema do banco](banco/esquema.sql) e cria as tabelas ausentes. Bancos anteriores são migrados automaticamente para aceitar e-mails opcionais, preservando as contas e seus vínculos, estoques e solicitações. No site, o carrinho fica na aba do beneficiário até a confirmação do pedido ou a saída da conta.
+O site e o chatbot usam `dados-locais/conecta-doacoes.sqlite`. O servidor cria o arquivo e as tabelas na primeira execução e reaproveita o banco nas próximas, mantendo contas, estoque, solicitações e vínculos com o WhatsApp.
+
+Para começar com um banco vazio, encerre o projeto, apague apenas `dados-locais/conecta-doacoes.sqlite` e inicie novamente. A sessão e os rascunhos do chatbot ficam em `dados-locais/whatsapp/`. No site, o carrinho fica na aba do beneficiário até a confirmação do pedido ou a saída da conta.
 
 ## Camadas e padrões
 

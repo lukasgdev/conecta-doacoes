@@ -9,6 +9,7 @@ import bo.SolicitacaoBO;
 import bo.TipoConta;
 import com.sun.net.httpserver.HttpServer;
 import dao.AdaptadorSqlite;
+import dao.BancoLocal;
 import dao.ContaSqliteDAO;
 import dao.EstoqueDoadorDAO;
 import dao.PainelDoacoesDAO;
@@ -30,16 +31,14 @@ public final class CadastroWhatsAppTeste {
     private static final String CONVERSA = "5582999990000@c.us";
 
     public static void main(String[] args) throws Exception {
-        verificarMigracaoDeEmail();
-        Path banco = Files.createTempFile("cadastro-whatsapp-", ".sqlite");
+        verificarCicloDoBancoLocal();
+        Path pasta = Files.createTempDirectory("cadastro-whatsapp-");
+        Path banco = pasta.resolve("conecta-doacoes.sqlite");
         try {
-            AdaptadorSqlite sqlite = new AdaptadorSqlite(banco);
-            String esquema = Files.readString(Path.of("banco", "esquema.sql"));
-            sqlite.executar(esquema.substring(0, esquema.indexOf("CREATE TABLE IF NOT EXISTS contas_whatsapp")));
+            AdaptadorSqlite sqlite = BancoLocal.abrir(pasta);
             Map<String, List<String>> localidades = Map.of("AL", List.of("Maceió"));
             ContaBO contas = new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2(), localidades);
             contas.cadastrar(TipoConta.DOADOR, dados("site@example.com", "Maceió", "senha-do-site"));
-            sqlite.executar(esquema);
             exigir(contas.autenticar(new AcessoVO("site@example.com", "senha-do-site")).isPresent());
 
             try {
@@ -69,15 +68,18 @@ public final class CadastroWhatsAppTeste {
             System.out.println("CadastroWhatsAppTeste passou.");
         } finally {
             Files.deleteIfExists(banco);
+            Files.delete(pasta);
         }
     }
 
-    private static void verificarMigracaoDeEmail() throws IOException {
-        Path banco = Files.createTempFile("migracao-email-", ".sqlite");
+    private static void verificarCicloDoBancoLocal() throws IOException {
+        Path temporaria = Files.createTempDirectory("banco-local-");
+        Path pasta = temporaria.resolve("dados-locais");
+        Path banco = pasta.resolve("conecta-doacoes.sqlite");
         try {
-            AdaptadorSqlite sqlite = new AdaptadorSqlite(banco);
-            String esquema = Files.readString(Path.of("banco", "esquema.sql"));
-            sqlite.executar(esquema.replace("email TEXT,", "email TEXT NOT NULL,"));
+            AdaptadorSqlite sqlite = BancoLocal.abrir(pasta);
+            exigir(Files.isRegularFile(banco));
+            exigirBancoVazio(sqlite);
             ContaBO contas = new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2(),
                     Map.of("AL", List.of("Maceió")));
             contas.cadastrar(TipoConta.DOADOR, dados("doador@example.com", "Maceió", "senha-do-site"));
@@ -86,35 +88,53 @@ public final class CadastroWhatsAppTeste {
             SolicitacaoBO solicitacoes = new SolicitacaoBO(new PainelDoacoesDAO(sqlite));
             var pedido = new bo.Solicitacao();
             solicitacoes.adicionarItem(pedido, "Caderno", 3);
-            long idPedido = solicitacoes.confirmar(idConta, pedido, "migracao-teste");
+            long idPedido = solicitacoes.confirmar(idConta, pedido, "banco-local-teste");
             sqlite.executar("""
                     INSERT INTO estoque_doador SELECT id, 'Caderno', 20 FROM contas WHERE email = 'doador@example.com';
                     """);
 
-            ServidorLocal.prepararEsquema(sqlite);
-            ServidorLocal.prepararEsquema(sqlite);
-            exigir(sqlite.executar("PRAGMA foreign_key_check;").isEmpty());
-            exigir(contas.autenticar(new AcessoVO("doador@example.com", "senha-do-site")).isPresent());
-            var perfil = contas.perfilWhatsApp(CONVERSA).orElseThrow();
+            AdaptadorSqlite sqliteReaberto = BancoLocal.abrir(pasta);
+            ContaBO reaberto = new ContaBO(new ContaSqliteDAO(sqliteReaberto), new ProtecaoSenhaPbkdf2(),
+                    Map.of("AL", List.of("Maceió")));
+            SolicitacaoBO solicitacoesReabertas = new SolicitacaoBO(new PainelDoacoesDAO(sqliteReaberto));
+            exigir(sqliteReaberto.executar("PRAGMA foreign_key_check;").isEmpty());
+            exigir(reaberto.autenticar(new AcessoVO("doador@example.com", "senha-do-site")).isPresent());
+            var perfil = reaberto.perfilWhatsApp(CONVERSA).orElseThrow();
             exigir(perfil.conta().id() == idConta && perfil.receberAvisos());
-            exigir(solicitacoes.listar(idConta).get(0).id() == idPedido);
-            exigir(solicitacoes.catalogo().get(0).quantidade() == 20);
-            exigir("1".equals(sqlite.executar("SELECT COUNT(*) FROM solicitacoes_whatsapp;")));
+            exigir(solicitacoesReabertas.listar(idConta).get(0).id() == idPedido);
+            exigir(solicitacoesReabertas.catalogo().get(0).quantidade() == 20);
+            exigir("1".equals(sqliteReaberto.executar("SELECT COUNT(*) FROM solicitacoes_whatsapp;")));
 
             contas.cadastrarPeloWhatsApp("123@lid", dados("", "Maceió", null), false);
             contas.cadastrarPeloWhatsApp("124@lid", dados(null, "Maceió", null), false);
             exigir("2".equals(sqlite.executar("SELECT COUNT(*) FROM contas WHERE email IS NULL;")));
-            ContaBO reaberto = new ContaBO(new ContaSqliteDAO(new AdaptadorSqlite(banco)),
-                    new ProtecaoSenhaPbkdf2(), Map.of("AL", List.of("Maceió")));
             exigir(reaberto.conversaCadastrada("123@lid") && reaberto.conversaCadastrada("124@lid"));
             exigir(reaberto.atualizarPerfilWhatsApp("123@lid", Map.of("nome", "Ana Lima")));
             exigir(reaberto.atualizarPerfilWhatsApp("124@lid", Map.of("email", "novo@example.com")));
             exigir("1".equals(sqlite.executar("SELECT COUNT(*) FROM contas WHERE email IS NULL;")));
             exigirCadastroInvalido(() -> contas.cadastrar(TipoConta.BENEFICIARIO, dados("", "Maceió", "senha-do-site")));
             exigirCadastroInvalido(() -> contas.cadastrarPeloWhatsApp("125@lid", dados("inválido", "Maceió", null), false));
+
+            Files.delete(banco);
+            AdaptadorSqlite recriado = BancoLocal.abrir(pasta);
+            exigir(Files.isRegularFile(banco));
+            exigirBancoVazio(recriado);
         } finally {
             Files.deleteIfExists(banco);
+            Files.deleteIfExists(pasta);
+            Files.delete(temporaria);
         }
+    }
+
+    private static void exigirBancoVazio(AdaptadorSqlite sqlite) throws IOException {
+        exigir("0|0|0|0|0|0".equals(sqlite.executar("""
+                SELECT (SELECT COUNT(*) FROM contas),
+                       (SELECT COUNT(*) FROM contas_whatsapp),
+                       (SELECT COUNT(*) FROM estoque_doador),
+                       (SELECT COUNT(*) FROM solicitacoes),
+                       (SELECT COUNT(*) FROM itens_solicitacao),
+                       (SELECT COUNT(*) FROM solicitacoes_whatsapp);
+                """)));
     }
 
     private static void exigirCadastroInvalido(AcaoCadastro cadastro) throws IOException {

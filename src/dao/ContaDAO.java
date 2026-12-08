@@ -3,6 +3,7 @@ package dao;
 import bo.Conta;
 import bo.TipoConta;
 import vo.PerfilWhatsAppVO;
+import vo.ResultadoVinculoWhatsApp;
 import java.io.IOException;
 import java.util.Optional;
 
@@ -20,6 +21,9 @@ public interface ContaDAO {
     Optional<PerfilWhatsAppVO> buscarPelaConversa(String conversa) throws IOException;
 
     boolean vincularBeneficiario(long contaId, String conversa) throws IOException;
+
+    ResultadoVinculoWhatsApp vincularBeneficiarioPorTelefone(String conversa, String telefone, String variante)
+            throws IOException;
 
     boolean atualizarPerfilWhatsApp(String conversa, Conta conta, boolean receberAvisos) throws IOException;
 }

@@ -6,6 +6,7 @@ import bo.SolicitacaoBO;
 import dao.PainelDoacoesDAO;
 import bo.ProtecaoSenhaPbkdf2;
 import dao.AdaptadorSqlite;
+import dao.BancoLocal;
 import dao.ContaSqliteDAO;
 import dao.EstoqueDoadorDAO;
 import com.sun.net.httpserver.HttpExchange;
@@ -18,21 +19,22 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.FileAlreadyExistsException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 public final class ServidorLocal {
     public static void main(String[] argumentos) throws IOException {
-        AdaptadorSqlite sqlite = new AdaptadorSqlite(prepararBanco());
+        AdaptadorSqlite sqlite;
         try {
-            prepararEsquema(sqlite);
+            sqlite = BancoLocal.abrir(Path.of("dados-locais"));
         } catch (IOException excecao) {
             throw new IOException("Confira se o sqlite3 está no PATH e se o banco local está acessível.", excecao);
         }
@@ -57,47 +59,68 @@ public final class ServidorLocal {
         int portaSite = servidor.getAddress().getPort();
         System.out.println("Abra http://localhost:" + portaSite
                 + " no navegador. Ctrl+C encerra o servidor.");
-        Supplier<String> enderecoSite = List.of(argumentos).contains("--tunel") ? iniciarTunel(portaSite) : () -> "";
-        if (List.of(argumentos).contains("--whatsapp")) {
-            iniciarWhatsApp(cadastro, solicitacoes, enderecoSite);
+        List<String> opcoes = List.of(argumentos);
+        boolean tunelTemporario = opcoes.contains("--tunel");
+        boolean whatsapp = opcoes.contains("--whatsapp");
+        if (tunelTemporario || whatsapp) {
+            if (whatsapp) System.out.println("Aguardando o link HTTPS para iniciar o WhatsApp. O site local já está disponível.");
+            var acessoPublico = iniciarTunel(portaSite, tunelTemporario);
+            if (acessoPublico.isEmpty()) {
+                if (whatsapp) avisarWhatsAppDesligado();
+                return;
+            }
+            TunelSite tunel = acessoPublico.get();
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(tunel::close));
+            } catch (IllegalStateException encerrando) {
+                tunel.close();
+                return;
+            }
+            if (whatsapp) {
+                iniciarWhatsAppQuandoPronto(tunel, endereco -> iniciarWhatsApp(cadastro, solicitacoes, endereco));
+            }
         }
     }
 
-    private static Supplier<String> iniciarTunel(int portaSite) {
+    private static Optional<TunelSite> iniciarTunel(int portaSite, boolean tunelTemporario) {
         String configurado = System.getenv("CONECTA_SITE_URL");
         if (configurado != null && !configurado.isBlank()) {
             try {
                 URI url = URI.create(configurado.strip());
-                if ("https".equalsIgnoreCase(url.getScheme()) && url.getHost() != null && url.getUserInfo() == null
+                String host = url.getHost();
+                if ("https".equalsIgnoreCase(url.getScheme()) && host != null && !host.equalsIgnoreCase("localhost")
+                        && !host.startsWith("127.") && !host.equals("[::1]") && url.getUserInfo() == null
                         && url.getQuery() == null && url.getFragment() == null
+                        && url.getPort() != 0 && url.getPort() <= 65535
                         && (url.getPath().isEmpty() || "/".equals(url.getPath()))) {
-                    System.out.println("Site para computador e celular: " + url);
-                    return url::toString;
+                    return Optional.of(TunelSite.verificarConfigurado(url));
                 }
             } catch (IllegalArgumentException erro) {
                 // Uma URL malformada recebe o mesmo aviso abaixo.
             }
-            System.err.println("CONECTA_SITE_URL inválida. Tentando abrir o túnel temporário.");
+            System.err.println("CONECTA_SITE_URL inválida."
+                    + (tunelTemporario ? " Tentando abrir o túnel temporário." : ""));
         }
+        if (!tunelTemporario) return Optional.empty();
         try {
-            TunelSite tunel = TunelSite.iniciar(portaSite);
-            Runtime.getRuntime().addShutdownHook(new Thread(tunel::close));
-            return tunel::endereco;
+            return Optional.of(TunelSite.iniciar(portaSite));
         } catch (IOException erro) {
             System.err.println("Não foi possível iniciar o túnel. Confira se o cloudflared está no PATH. "
-                    + "O site local e o WhatsApp continuam disponíveis. " + erro.getMessage());
-            return () -> "";
+                    + "O site local continua disponível. " + erro.getMessage());
+            return Optional.empty();
         }
     }
 
-    static void prepararEsquema(AdaptadorSqlite sqlite) throws IOException {
-        String emailObrigatorio = sqlite.executar("""
-                SELECT [notnull] FROM pragma_table_info('contas') WHERE name = 'email';
-                """);
-        if ("1".equals(emailObrigatorio)) {
-            sqlite.executar(Files.readString(Path.of("banco", "migrar-email-opcional.sql"), StandardCharsets.UTF_8));
-        }
-        sqlite.executar(Files.readString(Path.of("banco", "esquema.sql"), StandardCharsets.UTF_8));
+    static void iniciarWhatsAppQuandoPronto(TunelSite tunel, Consumer<Supplier<String>> iniciar) {
+        tunel.pronto().thenAccept(pronto -> {
+            if (pronto && !tunel.endereco().isEmpty()) iniciar.accept(tunel::endereco);
+            else avisarWhatsAppDesligado();
+        });
+    }
+
+    private static void avisarWhatsAppDesligado() {
+        System.err.println("WhatsApp desligado porque o endereço HTTPS não ficou disponível. "
+                + "O site local continua disponível.");
     }
 
     private static Map<String, List<String>> carregarLocalidades() throws IOException {
@@ -128,11 +151,13 @@ public final class ServidorLocal {
             processo.environment().put("CONECTA_WHATSAPP_PORTA", Integer.toString(api.getAddress().getPort()));
             processo.environment().put("CONECTA_WHATSAPP_TOKEN", token);
             Process bot = processo.start();
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                List<ProcessHandle> dependencias = bot.descendants().toList();
-                bot.destroy();
-                dependencias.forEach(ProcessHandle::destroy);
-            }));
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> encerrarBot(bot)));
+            } catch (IllegalStateException encerrando) {
+                encerrarBot(bot);
+                api.stop(0);
+                return;
+            }
             bot.onExit().thenRun(() -> {
                 api.stop(0);
                 System.out.println("WhatsApp encerrado. O site continua disponível enquanto o servidor estiver ativo.");
@@ -144,22 +169,10 @@ public final class ServidorLocal {
         }
     }
 
-    private static Path prepararBanco() throws IOException {
-        Path pasta = Files.createDirectories(Path.of("dados-locais"));
-        Path banco = pasta.resolve("conecta-doacoes.sqlite");
-        if (Files.notExists(banco)) {
-            Path copia = Files.createTempFile(pasta, "banco-inicial-", ".sqlite");
-            try {
-                Files.copy(Path.of("banco", "banco-inicial.sqlite"), copia,
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                Files.move(copia, banco);
-            } catch (FileAlreadyExistsException excecao) {
-                // Outra instância já colocou o banco inicial no lugar.
-            } finally {
-                Files.deleteIfExists(copia);
-            }
-        }
-        return banco;
+    private static void encerrarBot(Process bot) {
+        List<ProcessHandle> dependencias = bot.descendants().toList();
+        bot.destroy();
+        dependencias.forEach(ProcessHandle::destroy);
     }
 
     private static boolean enderecoLocal(HttpExchange requisicao) {

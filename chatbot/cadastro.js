@@ -1,5 +1,6 @@
 const { mostrarCatalogo, consultaPedidos, novaSolicitacao } = require('./solicitacoes');
 const { criarRascunhos } = require('./rascunhos');
+const { idDeTelefone } = require('./identidade-whatsapp');
 
 const apresentacao = 'Olá! Sou o bot do ConectaDoações. Aqui você pode solicitar materiais escolares doados e acompanhar seus pedidos.';
 const oferta = '1 — Cadastrar pelo WhatsApp\n2 — Cadastrar pelo site\n3 — Vincular conta do site';
@@ -101,29 +102,49 @@ function exibirValor(chave, valor) {
 }
 
 function criarCadastro(api, {
-  resolverTelefone, rascunhos: armazenamento = criarRascunhos(),
+  resolverTelefone, confirmarVariante, informarFalhaVinculo, rascunhos: armazenamento = criarRascunhos(),
 } = {}) {
   const rascunhos = new Map();
-  const catalogoSite = () => linkSite('Abra o catálogo no site com seu login.', '/area-beneficiario');
+  const siteIndisponivel = 'O acesso ao site pelo celular está indisponível no momento. Tente novamente mais tarde.';
   const trocarVinculo = 'Responda *Voltar* para escolher outra opção, *1* para cadastrar pelo WhatsApp ou *2* para abrir o cadastro no site.';
 
-  async function linkSite(instrucao, caminho) {
-    const resposta = await api('/site', {});
-    if (resposta.status === 200 && resposta.texto) {
-      try {
-        const endereco = new URL(resposta.texto);
-        if (endereco.protocol === 'https:' && !endereco.username && !endereco.password &&
-            !['localhost', '127.0.0.1', '[::1]'].includes(endereco.hostname)) {
-          return `${instrucao}\n\n${new URL(caminho, endereco)}`;
-        }
-      } catch {
-        // Uma URL inválida recebe a mesma mensagem de indisponibilidade.
+  function urlPublica(resposta) {
+    if (resposta.status !== 200 || !resposta.texto) return null;
+    try {
+      const endereco = new URL(resposta.texto);
+      if (endereco.protocol === 'https:' && !endereco.username && !endereco.password &&
+          endereco.hostname !== 'localhost' && !endereco.hostname.startsWith('127.') && endereco.hostname !== '[::1]') {
+        return endereco;
       }
+    } catch {
+      // Uma URL inválida recebe a mesma mensagem de indisponibilidade.
     }
-    return 'O acesso ao site pelo celular está indisponível no momento. Tente novamente mais tarde.';
+    return null;
   }
 
-  async function responder(conversa, mensagem) {
+  async function linkSite(instrucao, caminho) {
+    const endereco = urlPublica(await api('/site', {}));
+    return endereco ? `${instrucao}\n\n${new URL(caminho, endereco)}` : siteIndisponivel;
+  }
+
+  async function catalogoSite(conversa) {
+    const endereco = urlPublica(await api('/acesso-site', { conversa }));
+    if (endereco?.pathname === '/acesso-whatsapp' && /^#[A-Za-z0-9_-]{43}$/.test(endereco.hash)) {
+      return `Toque para abrir o catálogo. Este link é de uso único e vale por 5 minutos.\n\n${endereco}`;
+    }
+    return siteIndisponivel;
+  }
+
+  async function identificarRemetente(conversa) {
+    try {
+      const remetente = conversa.endsWith('@lid') ? await resolverTelefone?.(conversa) : conversa;
+      return idDeTelefone(remetente);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function responder(conversa, mensagem, idRemetente) {
     const texto = mensagem.trim();
     const comando = texto.toLowerCase();
     const rascunho = rascunhos.get(conversa);
@@ -152,9 +173,24 @@ function criarCadastro(api, {
       const operacao = rascunho.etapa === 'vincular' ? 'Vínculo cancelado.' : 'Cadastro cancelado.';
       return `${operacao}\n${oferta}`;
     }
-    if (!rascunho || comando === 'menu' || (/^oi[.!?]*$/.test(comando) &&
-        ['menu', 'beneficiario'].includes(rascunho.etapa))) {
-      const consulta = await api('/consulta', { conversa });
+    const voltarAoInicio = !rascunho || comando === 'menu' || (/^oi[.!?]*$/.test(comando) &&
+      ['menu', 'beneficiario'].includes(rascunho.etapa));
+    const conversaComLid = conversa.endsWith('@lid');
+    let remetente = idDeTelefone(conversaComLid ? idRemetente : conversa);
+    if (voltarAoInicio || rascunho.etapa === 'menu') {
+      let camposConsulta = conversaComLid && remetente ? { conversa, remetente } : { conversa };
+      let consulta = await api('/consulta', camposConsulta);
+      if (consulta.motivoVinculo === 'SEM_TELEFONE' && conversaComLid && !remetente) {
+        remetente = await identificarRemetente(conversa);
+        if (remetente) {
+          camposConsulta = { conversa, remetente };
+          consulta = await api('/consulta', camposConsulta);
+        }
+      }
+      if (consulta.motivoVinculo === 'SEM_CORRESPONDENCIA' && remetente) {
+        const varianteConfirmada = await confirmarVariante?.(conversa, remetente);
+        if (varianteConfirmada) consulta = await api('/consulta', { ...camposConsulta, varianteConfirmada });
+      }
       if (consulta.status !== 200 || !['nova', 'cadastrada'].includes(consulta.texto)) {
         return 'Não consegui consultar o cadastro. Envie uma mensagem para tentar de novo.';
       }
@@ -163,18 +199,21 @@ function criarCadastro(api, {
         rascunhos.set(conversa, { etapa: 'beneficiario' });
         return `Olá! Seu cadastro de beneficiário está vinculado ao ConectaDoações.\n\n${menuBeneficiario}`;
       }
-      const salvo = armazenamento.ler(conversa, 'cadastro');
-      if (salvo) {
-        rascunhos.set(conversa, { etapa: 'retomar-cadastro', dados: salvo });
-        return retomarCadastro(salvo);
+      informarFalhaVinculo?.(consulta.motivoVinculo);
+      if (voltarAoInicio) {
+        const salvo = armazenamento.ler(conversa, 'cadastro');
+        if (salvo) {
+          rascunhos.set(conversa, { etapa: 'retomar-cadastro', dados: salvo });
+          return retomarCadastro(salvo);
+        }
+        rascunhos.set(conversa, { etapa: 'menu', dados: {} });
+        return `${apresentacao}\n${oferta}`;
       }
-      rascunhos.set(conversa, { etapa: 'menu', dados: {} });
-      return `${apresentacao}\n${oferta}`;
     }
     const chamar = (rota, dados) => api(rota, { ...dados, conversa });
     if (rascunho.etapa === 'catalogo') {
       if (['1', 'ver no site', 'ver catálogo no site', 'ver catalogo no site'].includes(comando)) {
-        return `${await catalogoSite()}\n\n${opcoesCatalogo}`;
+        return `${await catalogoSite(conversa)}\n\n${opcoesCatalogo}`;
       }
       if (['2', 'mais opções', 'mais opcoes'].includes(comando)) {
         rascunho.etapa = 'opcoes';
@@ -196,7 +235,7 @@ function criarCadastro(api, {
       }
       const fluxos = {
         [menuPrincipal ? '2' : '1']: () => [consultaPedidos(chamar), 'mais'],
-        [menuPrincipal ? '3' : '2']: () => [novaSolicitacao(chamar, catalogoSite, {
+        [menuPrincipal ? '3' : '2']: () => [novaSolicitacao(chamar, () => catalogoSite(conversa), {
           salvo: armazenamento.ler(conversa, 'solicitacao'),
           salvar: dados => armazenamento.salvar(conversa, 'solicitacao', dados),
           remover: () => armazenamento.remover(conversa, 'solicitacao'),
@@ -262,9 +301,8 @@ function criarCadastro(api, {
         rascunhos.set(conversa, { etapa: 'retomar-cadastro', dados: salvo });
         return retomarCadastro(salvo);
       }
-      const remetente = conversa.endsWith('@lid') && resolverTelefone ? await resolverTelefone(conversa) : conversa;
-      const telefone = /^(\d{10,15})@c\.us$/.exec(remetente);
-      const dados = telefone ? { telefone: `+${telefone[1]}` } : {};
+      remetente ??= await identificarRemetente(conversa);
+      const dados = remetente ? { telefone: `+${remetente.split('@')[0]}` } : {};
       armazenamento.salvar(conversa, 'cadastro', dados);
       rascunho.dados = dados;
       rascunho.etapa = 'preencher';

@@ -2,8 +2,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { criarCadastro } = require('./cadastro');
-const { criarRecebedor } = require('./receber-mensagem');
+const { registrarAtendimento } = require('./conexao-whatsapp');
 const { criarRascunhos } = require('./rascunhos');
+const { abrirSessaoWhatsApp } = require('./sessao-whatsapp');
+const { criarIdentidadeWhatsApp } = require('./identidade-whatsapp');
+
+const motivosVinculo = {
+  SEM_TELEFONE: 'o WhatsApp não forneceu o telefone do remetente',
+  SEM_CORRESPONDENCIA: 'nenhuma conta corresponde ao telefone do remetente',
+  CORRESPONDENCIA_AMBIGUA: 'mais de uma conta corresponde ao telefone',
+  CONTA_JA_VINCULADA: 'a conta correspondente já está vinculada a outra conversa',
+};
 
 async function consultarJava(rota, campos) {
   const porta = process.env.CONECTA_WHATSAPP_PORTA;
@@ -15,7 +24,7 @@ async function consultarJava(rota, campos) {
       body: new URLSearchParams(campos),
       signal: AbortSignal.timeout(10_000),
     });
-    return { status: resposta.status, texto: await resposta.text() };
+    return { status: resposta.status, texto: await resposta.text(), motivoVinculo: resposta.headers.get('X-Conecta-Vinculo') };
   } catch {
     return { status: 503 };
   }
@@ -48,36 +57,19 @@ async function iniciar() {
   process.chdir(pasta);
 
   console.log('Conectando o WhatsApp do projeto...');
-  const cliente = await wppconnect.create({
-    session: 'conecta-doacoes',
-    deviceName: 'ConectaDoações',
-    autoClose: 0,
-    disableWelcome: true,
-    updatesLog: false,
-    logQR: false,
-    catchQR: (_imagem, qrTerminal) => {
-      console.log('No celular do bot: WhatsApp > Dispositivos conectados > Conectar um dispositivo.');
-      console.log(qrTerminal);
-    },
-  });
+  const cliente = await abrirSessaoWhatsApp(wppconnect, pasta);
 
   const responder = criarCadastro(consultarJava, {
+    ...criarIdentidadeWhatsApp(cliente),
     rascunhos: criarRascunhos(path.join(pasta, 'rascunhos')),
-    async resolverTelefone(conversa) {
-      try {
-        const contato = await cliente.getPnLidEntry(conversa);
-        return contato?.phoneNumber?._serialized;
-      } catch {
-        return undefined;
-      }
+    informarFalhaVinculo(motivo) {
+      if (Object.hasOwn(motivosVinculo, motivo)) console.info(`Vínculo automático: ${motivosVinculo[motivo]}.`);
     },
   });
-  cliente.onMessage(criarRecebedor({
+  await registrarAtendimento(cliente, {
     responder,
-    reiniciar: responder.reiniciar,
-    enviar: (conversa, texto) => cliente.sendText(conversa, texto),
-  }));
-  console.log('WhatsApp conectado. Envie uma mensagem nova de outro número para iniciar o atendimento.');
+    aoConectar: () => console.log('WhatsApp conectado. Envie uma mensagem nova de outro número para iniciar o atendimento.'),
+  });
 }
 
 iniciar().catch((erro) => {

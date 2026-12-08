@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { criarCadastro } = require('./cadastro');
+const { criarIdentidadeWhatsApp } = require('./identidade-whatsapp');
 const siteDisponivel = { status: 200, texto: 'https://conecta.example.com' };
+const linkCatalogo = { status: 200, texto: `${siteDisponivel.texto}/acesso-whatsapp#${'a'.repeat(43)}` };
 
 test('conclui o cadastro depois de corrigir o e-mail e reconhece o vínculo', async () => {
   const conversa = '5582999990000@c.us';
@@ -78,6 +80,100 @@ test('oferece link de cadastro no site e usa o código para vincular uma conta',
   assert.match(await enviar(codigo), /Conta vinculada.*\n.*Ver catálogo/);
 });
 
+test('consulta o vínculo com o número do remetente resolvido pelo WhatsApp', async () => {
+  const conversa = '123456789@lid';
+  const consultas = [];
+  const responder = criarCadastro(async (rota, dados) => {
+    assert.equal(rota, '/consulta');
+    consultas.push(dados);
+    return dados.remetente ? { status: 200, texto: 'cadastrada' }
+      : { status: 200, texto: 'nova', motivoVinculo: 'SEM_TELEFONE' };
+  }, {
+    resolverTelefone: async () => '5582999990000@c.us',
+  });
+  assert.match(await responder(conversa, 'Meu número é 5511999999999'), /cadastro de beneficiário está vinculado/);
+  assert.deepEqual(consultas, [{ conversa }, { conversa, remetente: '5582999990000@c.us' }]);
+});
+
+test('usa o telefone do remetente fornecido no evento sem consultar um número digitado no chat', async () => {
+  const conversa = '123456789@lid';
+  const responder = criarCadastro(async (rota, dados) => {
+    assert.equal(rota, '/consulta');
+    assert.deepEqual(dados, { conversa, remetente: '5582999990000@c.us' });
+    return { status: 200, texto: 'cadastrada' };
+  }, {
+    resolverTelefone: () => assert.fail('O evento já identifica o telefone'),
+  });
+  assert.match(await responder(conversa, 'Meu número é outro', { _serialized: '5582999990000@c.us' }),
+    /cadastro de beneficiário está vinculado/);
+});
+
+function simularConsultaWhatsApp(obterResultado, consultarMapa = async () => ({})) {
+  return criarIdentidadeWhatsApp({
+    getPnLidEntry: consultarMapa,
+    page: {
+      async evaluate(operacao, id) {
+        const executar = new Function('globalThis', 'id', `return (${operacao})(id);`);
+        return executar({ WPP: { contact: { queryWidExists: obterResultado } } }, id);
+      },
+    },
+  });
+}
+
+test('resolve o telefone de um LID fora do cache somente quando a consulta confirma o mesmo LID', async () => {
+  const conversa = '123456789@lid';
+  const remetente = '5582999990000@c.us';
+  let lid = conversa;
+  const identidade = simularConsultaWhatsApp(async id => {
+    assert.equal(id, conversa);
+    return { wid: { _serialized: remetente }, lid: { _serialized: lid } };
+  });
+  assert.equal(await identidade.resolverTelefone(conversa), remetente);
+  lid = '987654321@lid';
+  assert.equal(await identidade.resolverTelefone(conversa), undefined);
+});
+
+test('só consulta o banco pela variante brasileira se o WhatsApp confirmar o remetente', async () => {
+  const conversa = '558287654321@c.us';
+  const variante = '5582987654321@c.us';
+  let retornoWhatsApp = variante;
+  let motivo = 'SEM_CORRESPONDENCIA';
+  const consultas = [];
+  const identidade = simularConsultaWhatsApp(async id => {
+    assert.equal(id, variante);
+    return { wid: { _serialized: retornoWhatsApp } };
+  });
+  const responder = criarCadastro(async (rota, dados) => {
+    assert.equal(rota, '/consulta');
+    consultas.push(dados);
+    return dados.varianteConfirmada ? { status: 200, texto: 'cadastrada' }
+      : { status: 200, texto: 'nova', motivoVinculo: motivo };
+  }, identidade);
+  assert.match(await responder(conversa, 'Olá'), /Cadastrar pelo site/);
+  assert.deepEqual(consultas.splice(0), [{ conversa }]);
+  retornoWhatsApp = conversa;
+  motivo = 'CORRESPONDENCIA_AMBIGUA';
+  assert.match(await responder(conversa, 'Menu'), /Cadastrar pelo site/);
+  assert.deepEqual(consultas.splice(0), [{ conversa }]);
+  motivo = 'SEM_CORRESPONDENCIA';
+  assert.match(await responder(conversa, 'Menu'), /cadastro de beneficiário está vinculado/);
+  assert.deepEqual(consultas, [{ conversa }, { conversa, varianteConfirmada: variante }]);
+});
+
+test('reconsulta o banco depois de abrir o cadastro pelo site na mesma conversa', async () => {
+  const conversa = '5582999990000@c.us';
+  let cadastrada = false;
+  const responder = criarCadastro(async rota => {
+    if (rota === '/site') return siteDisponivel;
+    assert.equal(rota, '/consulta');
+    return { status: 200, texto: cadastrada ? 'cadastrada' : 'nova' };
+  });
+  assert.match(await responder(conversa, 'Olá'), /Cadastrar pelo site/);
+  assert.match(await responder(conversa, '2'), /\/cadastro/);
+  cadastrada = true;
+  assert.match(await responder(conversa, 'Terminei o cadastro'), /cadastro de beneficiário está vinculado/);
+});
+
 test('permite sair do vínculo e escolher os dois canais de cadastro', async () => {
   const responder = criarCadastro(async rota => {
     if (rota === '/vinculo') return { status: 409, texto: 'Código inválido, expirado ou conta já vinculada.' };
@@ -132,7 +228,10 @@ test('abre o catálogo e conclui pedido com itens das duas listas preservando o 
   const responder = criarCadastro(async (rota, dados) => {
     if (rota === '/consulta') return { status: 200, texto: 'cadastrada' };
     if (rota === '/catalogo') return { status: 200, texto: materiais };
-    if (rota === '/site') return siteDisponivel;
+    if (rota === '/acesso-site') {
+      assert.equal(dados.conversa, '123456789@lid');
+      return linkCatalogo;
+    }
     assert.equal(rota, '/solicitacao');
     assert.equal(dados.quantidadeItens, 2);
     assert.deepEqual([dados.material0, dados.quantidade0, dados.material1, dados.quantidade1],
@@ -151,16 +250,16 @@ test('abre o catálogo e conclui pedido com itens das duas listas preservando o 
   const catalogo = await enviar('1');
   assert.match(catalogo, /Caderno — 50 unidades[\s\S]*Borracha — 10 unidades[\s\S]*Mais opções/);
   assert.doesNotMatch(catalogo, /Papel|Minhas solicitações|Atualizar cadastro/);
-  assert.match(await enviar('1'), /\/area-beneficiario[\s\S]*Mais opções/);
+  assert.match(await enviar('1'), /uso único.*5 minutos[\s\S]*\/acesso-whatsapp#[a-z]{43}[\s\S]*Mais opções/);
   assert.match(await enviar('2'), /Minhas solicitações[\s\S]*Atualizar cadastro/);
   assert.match(await enviar('2'), /Borracha[\s\S]*6 — Outros materiais\n7 — Abrir catálogo no site\n\n0 — Voltar/);
-  assert.match(await enviar('7'), /area-beneficiario/);
+  assert.match(await enviar('7'), /acesso-whatsapp#/);
   await enviar('1');
-  assert.match(await enviar('ver no site'), /area-beneficiario/);
+  assert.match(await enviar('ver no site'), /acesso-whatsapp#/);
   await enviar('3');
   await enviar('Adicionar');
   assert.match(await enviar('6'), /1 — Papel.*\n2 — Voltar aos cinco primeiros\n3 — Abrir catálogo no site/);
-  assert.match(await enviar('3'), /area-beneficiario[\s\S]*1 — Papel/);
+  assert.match(await enviar('3'), /acesso-whatsapp#[\s\S]*1 — Papel/);
   await enviar('1');
   assert.match(await enviar('2'), /Caderno \(3 un.\)/);
   assert.match(await enviar('Confirmar'), /tentar novamente/);
@@ -224,13 +323,13 @@ test('volta ao menu durante a quantidade e retoma o item sem gravar', async () =
 test('oferece atalhos numerados mesmo quando o estoque está vazio', async () => {
   const responder = criarCadastro(async rota => {
     if (rota === '/consulta') return { status: 200, texto: 'cadastrada' };
-    if (rota === '/site') return siteDisponivel;
+    if (rota === '/acesso-site') return linkCatalogo;
     return { status: 200, texto: '' };
   });
   const enviar = texto => responder('123456789@lid', texto);
   await enviar('Oi');
   assert.match(await enviar('3'), /Nenhum material.*\n1 — Outros materiais\n2 — Abrir catálogo no site/);
-  assert.match(await enviar('2'), /area-beneficiario/);
+  assert.match(await enviar('2'), /acesso-whatsapp#/);
   assert.match(await enviar('0'), /1 — Ver catálogo/);
 });
 
