@@ -43,7 +43,7 @@ Durante o cadastro pelo WhatsApp, o bot valida cada resposta antes de passar à 
 
 Se estiver aguardando um código de vínculo, use **Voltar** para retornar ao menu, **1** para cadastrar pelo WhatsApp ou **2** para abrir o cadastro no site.
 
-O menu inicial da conta vinculada oferece **Ver catálogo**, **Minhas solicitações**, **Nova solicitação** e **Atualizar cadastro**. O catálogo mostra no chat até cinco materiais com maior saldo e oferece **Ver catálogo no site** ou **Mais opções** para acessar as demais ações. Em **Nova solicitação**, os materiais, **Outros materiais** e **Abrir catálogo no site** têm números. Em qualquer etapa do pedido, envie **0**, **Voltar** ou **Menu** para retornar ao menu principal com o rascunho preservado. O histórico mostra os pedidos da conta, inclusive os feitos pelo site, com o status **Aguardando aceite**.
+O menu inicial da conta vinculada oferece **Ver catálogo**, **Minhas solicitações**, **Nova solicitação** e **Atualizar cadastro**. O catálogo mostra no chat até cinco materiais com maior saldo e oferece **Ver catálogo no site** ou **Mais opções** para acessar as demais ações. Em **Nova solicitação**, os materiais, **Outros materiais** e **Abrir catálogo no site** têm números. Em qualquer etapa do pedido, envie **0**, **Voltar** ou **Menu** para retornar ao menu principal com o rascunho preservado. O histórico mostra o status dos pedidos da conta, inclusive os feitos pelo site. Novos pedidos começam como **Aguardando aceite**.
 
 O túnel é público e temporário. O projeto espera pelo endereço por até quatro minutos em segundo plano e exibe o link assim que a verificação HTTPS passar. Se houver falha de conexão por QUIC, o projeto pode tentar novamente por HTTP/2 dentro do mesmo prazo. Se o endereço falhar na inicialização, o terminal informa a causa, o WhatsApp fica desligado e o site local continua disponível. Se o HTTPS cair depois de o bot iniciar, os links ficam temporariamente indisponíveis. Quem já tem um endereço HTTPS configurado pode informar `CONECTA_SITE_URL` antes de iniciar. O projeto verifica esse endereço pelo mesmo processo.
 
@@ -60,11 +60,11 @@ O cadastro pelo site exige um e-mail único. Na tela **Entrar**, informe o e-mai
 - **Doador.** Em **Estoque**, use **Adicionar material** para somar unidades ao seu saldo. Em **Solicitações**, consulte os pedidos por solicitante e abra **Ver materiais** para ver as quantidades.
 - **Beneficiário.** O **Catálogo** soma as quantidades disponíveis de todos os doadores. Adicione os materiais ao **Carrinho**, ajuste as quantidades e confirme o pedido. A confirmação não reserva nem desconta unidades.
 
-O banco atual não fornece data, hora nem atribuição de pedidos. A interface mostra esses horários com um traço e mantém a ação **Assumir** desativada.
+A interface do doador exibe um traço no campo de horário e mantém a ação **Assumir** desativada.
 
 ## Banco local
 
-O site e o chatbot usam `dados-locais/conecta-doacoes.sqlite`. O servidor cria o arquivo e as tabelas na primeira execução e reaproveita o banco nas próximas, mantendo contas, estoque, solicitações e vínculos com o WhatsApp.
+O site e o chatbot usam `dados-locais/conecta-doacoes.sqlite`. O servidor cria o arquivo e as tabelas na primeira execução. Ao abrir um banco antigo, aplica as migrações de e-mail opcional e de status das solicitações conforme o esquema existente, preservando contas, estoque, solicitações e vínculos com o WhatsApp.
 
 Para começar com um banco vazio, encerre o projeto, apague apenas `dados-locais/conecta-doacoes.sqlite` e inicie novamente. A sessão e os rascunhos do chatbot ficam em `dados-locais/whatsapp/`. No site, o carrinho fica na aba do beneficiário até a confirmação do pedido ou a saída da conta.
 

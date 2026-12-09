@@ -19,6 +19,7 @@ if not defined binJdk (
 )
 
 set "saida=compilacao"
+set "fontes=src\bo\*.java src\dao\*.java src\view\*.java src\vo\*.java"
 if not exist "%saida%" mkdir "%saida%" || exit /b 1
 if /i "%~1"=="testar" goto testar
 
@@ -41,13 +42,13 @@ if errorlevel 1 (
     )
 )
 
-"%binJdk%javac.exe" -encoding UTF-8 -sourcepath src -d "%saida%" src\view\ServidorLocal.java
+"%binJdk%javac.exe" -encoding UTF-8 -d "%saida%" %fontes%
 if errorlevel 1 exit /b 1
 "%binJdk%java.exe" -cp "%saida%" view.ServidorLocal --whatsapp --tunel
 exit /b %errorlevel%
 
 :testar
-"%binJdk%javac.exe" -encoding UTF-8 -sourcepath src -d "%saida%" test\CadastroWhatsAppTeste.java test\TunelSiteTeste.java test\AcessoWhatsAppTeste.java
+"%binJdk%javac.exe" -encoding UTF-8 -d "%saida%" %fontes% test\CadastroWhatsAppTeste.java test\TunelSiteTeste.java test\AcessoWhatsAppTeste.java
 if errorlevel 1 exit /b 1
 "%binJdk%java.exe" -cp "%saida%" view.CadastroWhatsAppTeste
 if errorlevel 1 exit /b 1

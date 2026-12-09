@@ -12,63 +12,29 @@ public final class BancoLocal {
     public static AdaptadorSqlite abrir(Path pasta) throws IOException {
         Files.createDirectories(pasta);
         AdaptadorSqlite sqlite = new AdaptadorSqlite(pasta.resolve("conecta-doacoes.sqlite"));
-        sqlite.executar("""
-                BEGIN IMMEDIATE;
-
-                CREATE TABLE IF NOT EXISTS contas (
-                    id INTEGER PRIMARY KEY,
-                    tipo TEXT NOT NULL CHECK (tipo IN ('DOADOR', 'BENEFICIARIO')),
-                    nome_completo TEXT NOT NULL,
-                    email TEXT,
-                    telefone TEXT NOT NULL,
-                    logradouro TEXT NOT NULL,
-                    numero TEXT NOT NULL,
-                    complemento TEXT NOT NULL DEFAULT '',
-                    bairro TEXT NOT NULL,
-                    cep TEXT NOT NULL,
-                    municipio TEXT NOT NULL,
-                    estado TEXT NOT NULL,
-                    hash_senha TEXT NOT NULL,
-                    UNIQUE (tipo, email)
-                );
-
-                CREATE TABLE IF NOT EXISTS contas_whatsapp (
-                    conversa TEXT PRIMARY KEY NOT NULL,
-                    conta_id INTEGER NOT NULL UNIQUE REFERENCES contas(id) ON DELETE CASCADE,
-                    receber_avisos INTEGER NOT NULL CHECK (receber_avisos IN (0, 1))
-                );
-
-                CREATE INDEX IF NOT EXISTS contas_tipo_telefone ON contas (tipo, telefone);
-
-                CREATE TABLE IF NOT EXISTS estoque_doador (
-                    doador_id INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
-                    material TEXT NOT NULL,
-                    quantidade INTEGER NOT NULL CHECK (quantidade BETWEEN 1 AND 2147483647),
-                    PRIMARY KEY (doador_id, material)
-                );
-
-                CREATE TABLE IF NOT EXISTS solicitacoes (
-                    id INTEGER PRIMARY KEY,
-                    beneficiario_id INTEGER NOT NULL REFERENCES contas(id)
-                );
-
-                CREATE TABLE IF NOT EXISTS itens_solicitacao (
-                    solicitacao_id INTEGER NOT NULL REFERENCES solicitacoes(id),
-                    material TEXT NOT NULL,
-                    quantidade INTEGER NOT NULL CHECK (quantidade BETWEEN 1 AND 2147483647)
-                );
-
-                CREATE TABLE IF NOT EXISTS solicitacoes_whatsapp (
-                    beneficiario_id INTEGER NOT NULL REFERENCES contas(id),
-                    confirmacao TEXT NOT NULL,
-                    solicitacao_id INTEGER NOT NULL UNIQUE REFERENCES solicitacoes(id),
-                    PRIMARY KEY (beneficiario_id, confirmacao)
-                );
-
-                COMMIT;
-                """);
+        migrarSeNecessario(sqlite, """
+                SELECT 1 FROM pragma_table_info('contas') WHERE name = 'email' AND [notnull] = 1;
+                """, "migrar-email-opcional.sql");
+        migrarSeNecessario(sqlite, """
+                SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'solicitacoes'
+                AND NOT EXISTS (SELECT 1 FROM pragma_table_info('solicitacoes') WHERE name = 'status');
+                """, "migrar-aceites-e-status.sql");
+        sqlite.executar(Files.readString(Path.of("banco", "esquema.sql")));
         normalizarTelefones(sqlite);
         return sqlite;
+    }
+
+    private static void migrarSeNecessario(AdaptadorSqlite sqlite, String pendencia, String arquivo)
+            throws IOException {
+        if (sqlite.executar(pendencia).isEmpty()) return;
+
+        String migracao = Files.readString(Path.of("banco", arquivo));
+        try {
+            sqlite.executar(migracao);
+        } catch (IOException erro) {
+            // Outra instância pode ter concluído a migração antes de obtermos o bloqueio.
+            if (!sqlite.executar(pendencia).isEmpty()) throw erro;
+        }
     }
 
     private static void normalizarTelefones(AdaptadorSqlite sqlite) throws IOException {

@@ -1,10 +1,12 @@
 package view;
 
+import bo.AceiteBO;
 import bo.ContaBO;
 import bo.EstoqueDoadorBO;
 import bo.SolicitacaoBO;
 import dao.PainelDoacoesDAO;
 import bo.ProtecaoSenhaPbkdf2;
+import dao.AceiteDAO;
 import dao.AdaptadorSqlite;
 import dao.BancoLocal;
 import dao.ContaSqliteDAO;
@@ -42,6 +44,8 @@ public final class ServidorLocal {
         ContaBO cadastro = new ContaBO(new ContaSqliteDAO(sqlite), new ProtecaoSenhaPbkdf2(), localidades);
         PainelDoacoesDAO painel = new PainelDoacoesDAO(sqlite);
         SolicitacaoBO solicitacoes = new SolicitacaoBO(painel);
+        AceiteDAO aceiteDAO = new AceiteDAO(sqlite);
+        AceiteBO aceiteBO = new AceiteBO(aceiteDAO);
         ContaWeb contas = new ContaWeb(cadastro, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
                 painel, solicitacoes, localidades);
         int porta = Integer.getInteger("conectadoacoes.porta", 8080);

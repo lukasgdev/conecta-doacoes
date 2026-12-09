@@ -1,6 +1,7 @@
 package dao;
 
 import bo.ItemSolicitacao;
+import bo.StatusSolicitacao;
 import vo.MaterialDisponivelVO;
 import vo.SolicitacaoResumoVO;
 import java.io.IOException;
@@ -61,18 +62,21 @@ public final class PainelDoacoesDAO {
 
     public List<SolicitacaoResumoVO> listarDoBeneficiario(long beneficiarioId) throws IOException {
         String sql = """
-                SELECT s.id, hex(i.material), i.quantidade FROM solicitacoes s
+                SELECT s.id, s.status, hex(i.material), i.quantidade FROM solicitacoes s
                 JOIN itens_solicitacao i ON i.solicitacao_id = s.id
                 WHERE s.beneficiario_id = %d ORDER BY s.id DESC, i.rowid;
                 """.formatted(beneficiarioId);
         Map<Long, List<ItemSolicitacao>> pedidos = new LinkedHashMap<>();
+        Map<Long, String> statusPorPedido = new LinkedHashMap<>();
         for (String linha : sqlite.executar(sql).lines().toList()) {
             String[] campos = linha.split("[|]", -1);
-            pedidos.computeIfAbsent(Long.parseLong(campos[0]), id -> new ArrayList<>()).add(
-                    new ItemSolicitacao(AdaptadorSqlite.decodificarTexto(campos[1]), Integer.parseInt(campos[2])));
+            long id = Long.parseLong(campos[0]);
+            statusPorPedido.putIfAbsent(id, StatusSolicitacao.valueOf(campos[1]).descricao());
+            pedidos.computeIfAbsent(id, chave -> new ArrayList<>()).add(
+                    new ItemSolicitacao(AdaptadorSqlite.decodificarTexto(campos[2]), Integer.parseInt(campos[3])));
         }
         return pedidos.entrySet().stream().map(pedido ->
-                new SolicitacaoResumoVO(pedido.getKey(), pedido.getValue(), "Aguardando aceite")).toList();
+                new SolicitacaoResumoVO(pedido.getKey(), pedido.getValue(), statusPorPedido.get(pedido.getKey()))).toList();
     }
 
     public List<Linha> disponiveis() throws IOException {
