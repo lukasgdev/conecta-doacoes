@@ -47,6 +47,7 @@ final class FrontendWeb {
     private static String json(Object valor) {
         if (valor instanceof String texto) return texto(texto);
         if (valor instanceof Number) return valor.toString();
+        if (valor instanceof Boolean) return valor.toString();
         if (valor instanceof List<?> lista) {
             return lista.stream().map(FrontendWeb::json).collect(Collectors.joining(",", "[", "]"));
         }

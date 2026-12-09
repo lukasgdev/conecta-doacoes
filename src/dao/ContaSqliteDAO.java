@@ -33,9 +33,12 @@ public final class ContaSqliteDAO implements ContaDAO {
                 + """
                 INSERT INTO contas_whatsapp (conversa, conta_id, receber_avisos)
                 SELECT %s, last_insert_rowid(), %d WHERE changes() = 1;
+                INSERT INTO preferencias_avisos (conta_id, telefone, destino, ativo)
+                SELECT c.id, c.telefone, w.conversa, 1 FROM contas_whatsapp w JOIN contas c ON c.id = w.conta_id
+                WHERE changes() = 1 AND w.conversa = %s AND w.receber_avisos = 1;
                 COMMIT;
                 SELECT EXISTS (SELECT 1 FROM contas_whatsapp WHERE conversa = %s);
-                """.formatted(identificador, receberAvisos ? 1 : 0, identificador);
+                """.formatted(identificador, receberAvisos ? 1 : 0, identificador, identificador);
         return "1".equals(sqlite.executar(sql));
     }
 
@@ -48,8 +51,9 @@ public final class ContaSqliteDAO implements ContaDAO {
     @Override
     public Optional<PerfilWhatsAppVO> buscarPelaConversa(String conversa) throws IOException {
         String linha = sqlite.executar("""
-                SELECT %s, w.receber_avisos
+                SELECT %s, COALESCE(p.ativo, 0)
                 FROM contas c JOIN contas_whatsapp w ON w.conta_id = c.id
+                LEFT JOIN preferencias_avisos p ON p.conta_id = c.id AND p.telefone = c.telefone
                 WHERE c.tipo = 'BENEFICIARIO' AND w.conversa = %s;
                 """.formatted(CAMPOS_CONTA, AdaptadorSqlite.literalTexto(conversa)));
         if (linha.isEmpty()) return Optional.empty();
@@ -92,25 +96,45 @@ public final class ContaSqliteDAO implements ContaDAO {
     }
 
     @Override
-    public boolean atualizarPerfilWhatsApp(String conversa, Conta conta, boolean receberAvisos) throws IOException {
+    public boolean atualizarPerfilWhatsApp(String conversa, Conta conta, Boolean receberAvisos) throws IOException {
         String sql = """
                 BEGIN IMMEDIATE;
                 UPDATE contas SET nome_completo = %s, email = %s, logradouro = %s, numero = %s,
                        complemento = %s, bairro = %s, cep = %s, municipio = %s, estado = %s
                 WHERE id = %d AND id = (SELECT conta_id FROM contas_whatsapp WHERE conversa = %s)
                   AND (email IS %s OR NOT EXISTS (SELECT 1 FROM contas WHERE email = %s));
-                UPDATE contas_whatsapp SET receber_avisos = %d WHERE conversa = %s AND changes() = 1;
                 SELECT changes();
-                COMMIT;
                 """.formatted(AdaptadorSqlite.literalTexto(conta.nomeCompleto()),
                 emailSql(conta.email()), AdaptadorSqlite.literalTexto(conta.logradouro()),
                 AdaptadorSqlite.literalTexto(conta.numero()), AdaptadorSqlite.literalTexto(conta.complemento()),
                 AdaptadorSqlite.literalTexto(conta.bairro()), AdaptadorSqlite.literalTexto(conta.cep()),
                 AdaptadorSqlite.literalTexto(conta.municipio()), AdaptadorSqlite.literalTexto(conta.estado()),
                 conta.id(), AdaptadorSqlite.literalTexto(conversa), emailSql(conta.email()),
-                emailSql(conta.email()), receberAvisos ? 1 : 0,
-                AdaptadorSqlite.literalTexto(conversa));
-        return "1".equals(sqlite.executar(sql));
+                emailSql(conta.email()));
+        if (Boolean.TRUE.equals(receberAvisos)) {
+            sql += """
+                    INSERT INTO preferencias_avisos (conta_id, telefone, destino, ativo)
+                    SELECT id, telefone, %s, 1 FROM contas WHERE id = %d AND changes() = 1
+                    ON CONFLICT(conta_id) DO UPDATE SET ativo = 1, revisao = lower(hex(randomblob(16)))
+                    WHERE preferencias_avisos.telefone = excluded.telefone AND preferencias_avisos.ativo = 0;
+                    """.formatted(AdaptadorSqlite.literalTexto(conversa), conta.id());
+        } else if (Boolean.FALSE.equals(receberAvisos)) {
+            sql += """
+                    UPDATE preferencias_avisos SET ativo = 0, revisao = lower(hex(randomblob(16)))
+                    WHERE conta_id = %d AND ativo = 1 AND changes() = 1;
+                    """.formatted(conta.id());
+        }
+        return "1".equals(sqlite.executar(sql + "COMMIT;"));
+    }
+
+    @Override
+    public boolean podeAtivarAvisosPeloWhatsApp(long id) throws IOException {
+        return "1".equals(sqlite.executar("""
+                SELECT NOT EXISTS (
+                    SELECT 1 FROM preferencias_avisos p JOIN contas c ON c.id = p.conta_id
+                    WHERE c.id = %d AND p.telefone <> c.telefone
+                );
+                """.formatted(id)));
     }
 
     private String insercao(Conta conta, String condicaoAdicional) {

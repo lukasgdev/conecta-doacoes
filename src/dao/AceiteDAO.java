@@ -147,6 +147,11 @@ public final class AceiteDAO {
                     WHEN NOT EXISTS (
                         SELECT 1 FROM solicitacoes s WHERE s.id = %d AND (%s)
                     ) THEN 0
+                    WHEN %d = 0 AND EXISTS (
+                        SELECT 1 FROM itens_novo n
+                        LEFT JOIN estoque_doador e ON e.doador_id = %d AND e.material = n.material
+                        WHERE n.quantidade > COALESCE(e.quantidade, 0)
+                    ) THEN 0
                     WHEN EXISTS (
                         SELECT 1 FROM itens_novo n
                         LEFT JOIN itens_solicitacao i
@@ -218,12 +223,20 @@ public final class AceiteDAO {
                 END
                 WHERE id = %d AND EXISTS (SELECT 1 FROM aceite_novo);
 
+                INSERT INTO avisos_aceite (aceite_id, conta_id, revisao, pedido_completo)
+                SELECT n.id, c.id, p.revisao, s.status = 'ATENDIDA'
+                FROM aceite_novo n JOIN aceites a ON a.id = n.id
+                JOIN solicitacoes s ON s.id = a.solicitacao_id
+                JOIN contas c ON c.id = s.beneficiario_id
+                JOIN preferencias_avisos p ON p.conta_id = c.id AND p.telefone = c.telefone AND p.ativo = 1;
+
                 SELECT COALESCE((SELECT id FROM aceite_novo), 0);
                 COMMIT;
                 """.formatted(
                 valores,
                 doadorId,
                 solicitacaoId, condicaoStatus,
+                flagSemEstoque, doadorId,
                 solicitacaoId,
                 solicitacaoId,
                 ehTotal, solicitacaoId,

@@ -48,13 +48,15 @@ if errorlevel 1 exit /b 1
 exit /b %errorlevel%
 
 :testar
-"%binJdk%javac.exe" -encoding UTF-8 -d "%saida%" %fontes% test\CadastroWhatsAppTeste.java test\TunelSiteTeste.java test\AcessoWhatsAppTeste.java
+"%binJdk%javac.exe" -encoding UTF-8 -d "%saida%" %fontes% test\CadastroWhatsAppTeste.java test\TunelSiteTeste.java test\AcessoWhatsAppTeste.java test\AceiteWebTeste.java
 if errorlevel 1 exit /b 1
 "%binJdk%java.exe" -cp "%saida%" view.CadastroWhatsAppTeste
 if errorlevel 1 exit /b 1
 "%binJdk%java.exe" -cp "%saida%" view.AcessoWhatsAppTeste
 if errorlevel 1 exit /b 1
+"%binJdk%java.exe" -cp "%saida%" view.AceiteWebTeste
+if errorlevel 1 exit /b 1
 "%binJdk%java.exe" -cp "%saida%" view.TunelSiteTeste
 if errorlevel 1 exit /b 1
-node --test chatbot/cadastro.test.js chatbot/receber-mensagem.test.js chatbot/sessao-whatsapp.test.js
+node --test chatbot/cadastro.test.js chatbot/receber-mensagem.test.js chatbot/sessao-whatsapp.test.js chatbot/avisos-whatsapp.test.js
 exit /b %errorlevel%

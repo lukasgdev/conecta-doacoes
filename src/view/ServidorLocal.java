@@ -1,12 +1,14 @@
 package view;
 
 import bo.AceiteBO;
+import bo.AvisoWhatsAppBO;
 import bo.ContaBO;
 import bo.EstoqueDoadorBO;
 import bo.SolicitacaoBO;
 import dao.PainelDoacoesDAO;
 import bo.ProtecaoSenhaPbkdf2;
 import dao.AceiteDAO;
+import dao.AvisoWhatsAppDAO;
 import dao.AdaptadorSqlite;
 import dao.BancoLocal;
 import dao.ContaSqliteDAO;
@@ -28,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -46,10 +49,12 @@ public final class ServidorLocal {
         SolicitacaoBO solicitacoes = new SolicitacaoBO(painel);
         AceiteDAO aceiteDAO = new AceiteDAO(sqlite);
         AceiteBO aceiteBO = new AceiteBO(aceiteDAO);
+        AvisoWhatsAppBO avisos = new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqlite));
         ContaWeb contas = new ContaWeb(cadastro, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
-                painel, solicitacoes, localidades);
+                painel, solicitacoes, aceiteBO, avisos, localidades);
         int porta = Integer.getInteger("conectadoacoes.porta", 8080);
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 0);
+        servidor.setExecutor(Executors.newFixedThreadPool(16));
         servidor.createContext("/", requisicao -> {
             if (enderecoLocal(requisicao)) {
                 contas.atender(requisicao);
@@ -81,7 +86,7 @@ public final class ServidorLocal {
                 return;
             }
             if (whatsapp) {
-                iniciarWhatsAppQuandoPronto(tunel, endereco -> iniciarWhatsApp(cadastro, solicitacoes, endereco));
+                iniciarWhatsAppQuandoPronto(tunel, endereco -> iniciarWhatsApp(cadastro, solicitacoes, avisos, endereco));
             }
         }
     }
@@ -138,7 +143,8 @@ public final class ServidorLocal {
         return localidades;
     }
 
-    private static void iniciarWhatsApp(ContaBO cadastro, SolicitacaoBO solicitacoes, Supplier<String> enderecoSite) {
+    private static void iniciarWhatsApp(ContaBO cadastro, SolicitacaoBO solicitacoes, AvisoWhatsAppBO avisos,
+                                       Supplier<String> enderecoSite) {
         HttpServer api;
         String token = UUID.randomUUID().toString();
         try {
@@ -147,7 +153,7 @@ public final class ServidorLocal {
             System.err.println("Não foi possível abrir a API local do WhatsApp. O site continua disponível.");
             return;
         }
-        ContaWhatsApp rotas = new ContaWhatsApp(cadastro, solicitacoes, token, enderecoSite);
+        ContaWhatsApp rotas = new ContaWhatsApp(cadastro, solicitacoes, avisos, token, enderecoSite);
         api.createContext("/", rotas::atender);
         api.start();
         try {

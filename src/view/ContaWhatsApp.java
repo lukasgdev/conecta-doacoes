@@ -1,6 +1,7 @@
 package view;
 
 import bo.ContaBO;
+import bo.AvisoWhatsAppBO;
 import bo.ExcecaoCadastroInvalido;
 import bo.ExcecaoEmailJaCadastrado;
 import bo.Solicitacao;
@@ -21,12 +22,15 @@ import java.util.stream.Collectors;
 final class ContaWhatsApp {
     private final ContaBO contas;
     private final SolicitacaoBO solicitacoes;
+    private final AvisoWhatsAppBO avisos;
     private final String autorizacao;
     private final Supplier<String> enderecoSite;
 
-    ContaWhatsApp(ContaBO contas, SolicitacaoBO solicitacoes, String token, Supplier<String> enderecoSite) {
+    ContaWhatsApp(ContaBO contas, SolicitacaoBO solicitacoes, AvisoWhatsAppBO avisos,
+                  String token, Supplier<String> enderecoSite) {
         this.contas = contas;
         this.solicitacoes = solicitacoes;
+        this.avisos = avisos;
         this.autorizacao = "Bearer " + token;
         this.enderecoSite = enderecoSite;
     }
@@ -48,6 +52,10 @@ final class ContaWhatsApp {
             }
             try {
                 Map<String, String> campos = ServidorLocal.lerCampos(requisicao);
+                if (caminho.startsWith("/avisos/")) {
+                    atenderAvisos(requisicao, caminho, campos);
+                    return;
+                }
                 String conversa = campos.getOrDefault("conversa", "");
                 if (!conversa.matches("[0-9]{1,32}@(c\\.us|lid)")) {
                     responder(requisicao, 400, "Identificador do WhatsApp inválido.");
@@ -98,6 +106,31 @@ final class ContaWhatsApp {
             } catch (IOException erro) {
                 responder(requisicao, 503, "Cadastro indisponível.");
             }
+        }
+    }
+
+    private void atenderAvisos(HttpExchange requisicao, String caminho, Map<String, String> campos) throws IOException {
+        if ("/avisos/proximo".equals(caminho)) {
+            var envio = avisos.proximo();
+            if (envio.isEmpty()) {
+                requisicao.sendResponseHeaders(204, -1);
+            } else {
+                var aviso = envio.get();
+                FrontendWeb.responder(requisicao, 200, Map.of("chave", aviso.chave(), "tipo", aviso.tipo().name(),
+                        "destino", aviso.destino(), "texto", aviso.texto()));
+            }
+            return;
+        }
+        String chave = campos.getOrDefault("chave", "");
+        if (!chave.matches("[0-9a-f-]{36}")) throw new IllegalArgumentException();
+        var tipo = AvisoWhatsAppBO.TipoEnvio.valueOf(campos.getOrDefault("tipo", ""));
+        switch (caminho) {
+            case "/avisos/verificar" -> responder(requisicao, avisos.podeEnviar(chave, tipo) ? 200 : 409, "");
+            case "/avisos/resultado" -> {
+                avisos.concluir(chave, tipo, AvisoWhatsAppBO.ResultadoEnvio.valueOf(campos.getOrDefault("resultado", "")));
+                responder(requisicao, 200, "");
+            }
+            default -> responder(requisicao, 404, "Operação inexistente.");
         }
     }
 

@@ -1,5 +1,7 @@
 package view;
 
+import bo.AceiteBO;
+import bo.AvisoWhatsAppBO;
 import bo.ContaBO;
 import bo.EstoqueDoadorBO;
 import bo.ProtecaoSenhaPbkdf2;
@@ -7,6 +9,8 @@ import bo.SolicitacaoBO;
 import bo.TipoConta;
 import com.sun.net.httpserver.HttpServer;
 import dao.AdaptadorSqlite;
+import dao.AceiteDAO;
+import dao.AvisoWhatsAppDAO;
 import dao.BancoLocal;
 import dao.ContaSqliteDAO;
 import dao.EstoqueDoadorDAO;
@@ -45,9 +49,10 @@ public final class AcessoWhatsAppTeste {
             var painel = new PainelDoacoesDAO(sqlite);
             var solicitacoes = new SolicitacaoBO(painel);
             var enderecoSite = new AtomicReference<>("");
-            var bot = new ContaWhatsApp(contas, solicitacoes, "token-teste", enderecoSite::get);
+            var avisos = new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqlite));
+            var bot = new ContaWhatsApp(contas, solicitacoes, avisos, "token-teste", enderecoSite::get);
             var site = new ContaWeb(contas, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
-                    painel, solicitacoes, LOCALIDADES);
+                    painel, solicitacoes, new AceiteBO(new AceiteDAO(sqlite)), avisos, LOCALIDADES);
             HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             ExecutorService executor = Executors.newFixedThreadPool(2);
             servidor.setExecutor(executor);

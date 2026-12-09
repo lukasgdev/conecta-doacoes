@@ -1,13 +1,22 @@
 package view;
 
+import bo.AceiteBO;
+import bo.AvisoWhatsAppBO;
+import bo.ConfirmacaoAceite;
 import bo.ContaBO;
 import bo.EstoqueDoadorBO;
 import bo.ExcecaoCadastroInvalido;
 import bo.ExcecaoEmailJaCadastrado;
+import bo.ItemSolicitacao;
 import bo.ProtecaoSenhaPbkdf2;
 import bo.SolicitacaoBO;
+import bo.StatusAceite;
+import bo.StatusSolicitacao;
+import bo.TipoAceite;
 import bo.TipoConta;
 import com.sun.net.httpserver.HttpServer;
+import dao.AceiteDAO;
+import dao.AvisoWhatsAppDAO;
 import dao.AdaptadorSqlite;
 import dao.BancoLocal;
 import dao.ContaSqliteDAO;
@@ -92,18 +101,32 @@ public final class CadastroWhatsAppTeste {
             sqlite.executar("""
                     INSERT INTO estoque_doador SELECT id, 'Caderno', 20 FROM contas WHERE email = 'doador@example.com';
                     """);
+            simularBancoAnterior(sqlite);
+            sqlite.executar("DELETE FROM preferencias_avisos;");
 
             AdaptadorSqlite sqliteReaberto = BancoLocal.abrir(pasta);
             ContaBO reaberto = new ContaBO(new ContaSqliteDAO(sqliteReaberto), new ProtecaoSenhaPbkdf2(),
                     Map.of("AL", List.of("Maceió")));
             SolicitacaoBO solicitacoesReabertas = new SolicitacaoBO(new PainelDoacoesDAO(sqliteReaberto));
             exigir(sqliteReaberto.executar("PRAGMA foreign_key_check;").isEmpty());
-            exigir(reaberto.autenticar(new AcessoVO("doador@example.com", "senha-do-site")).isPresent());
+            long idDoador = reaberto.autenticar(new AcessoVO("doador@example.com", "senha-do-site")).orElseThrow().id();
             var perfil = reaberto.perfilWhatsApp(CONVERSA).orElseThrow();
             exigir(perfil.conta().id() == idConta && perfil.receberAvisos());
             exigir(solicitacoesReabertas.listar(idConta).get(0).id() == idPedido);
             exigir(solicitacoesReabertas.catalogo().get(0).quantidade() == 20);
             exigir("1".equals(sqliteReaberto.executar("SELECT COUNT(*) FROM solicitacoes_whatsapp;")));
+            verificarAceite(pasta, sqliteReaberto, idPedido, idDoador, idConta);
+            var avisos = new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqliteReaberto));
+            var aviso = avisos.proximo().orElseThrow();
+            exigir(aviso.destino().equals(CONVERSA) && aviso.texto().contains("#" + idPedido));
+            exigir(reaberto.atualizarPerfilWhatsApp(CONVERSA, Map.of("receberAvisos", "false")));
+            exigir(!avisos.consultar(idConta).ativa());
+            exigir(reaberto.atualizarPerfilWhatsApp(CONVERSA, Map.of("receberAvisos", "true")));
+            exigir(avisos.consultar(idConta).ativa());
+            sqliteReaberto.executar("UPDATE contas SET telefone = '+5582999990042' WHERE id = " + idConta + ";");
+            exigir(!avisos.consultar(idConta).ativa());
+            exigir(!avisos.podeEnviar(aviso.chave(), aviso.tipo()));
+            exigirCadastroInvalido(() -> reaberto.atualizarPerfilWhatsApp(CONVERSA, Map.of("receberAvisos", "true")));
 
             contas.cadastrarPeloWhatsApp("123@lid", dados("", "Maceió", null), false);
             contas.cadastrarPeloWhatsApp("124@lid", dados(null, "Maceió", null), false);
@@ -126,14 +149,57 @@ public final class CadastroWhatsAppTeste {
         }
     }
 
+    private static void simularBancoAnterior(AdaptadorSqlite sqlite) throws IOException {
+        String tabelaAntiga = sqlite.executar("SELECT sql FROM sqlite_schema WHERE name = 'contas';")
+                .replace("CREATE TABLE contas (", "CREATE TABLE contas_anteriores (")
+                .replace("email TEXT,", "email TEXT NOT NULL,");
+        sqlite.executar("""
+                PRAGMA foreign_keys = OFF;
+                BEGIN IMMEDIATE;
+                %s;
+                INSERT INTO contas_anteriores SELECT * FROM contas;
+                DROP TABLE contas;
+                ALTER TABLE contas_anteriores RENAME TO contas;
+                DROP TABLE itens_aceite;
+                DROP TABLE aceites;
+                ALTER TABLE solicitacoes DROP COLUMN status;
+                COMMIT;
+                """.formatted(tabelaAntiga));
+        exigir("1".equals(sqlite.executar("SELECT [notnull] FROM pragma_table_info('contas') WHERE name = 'email';")));
+        exigir(sqlite.executar("SELECT 1 FROM pragma_table_info('solicitacoes') WHERE name = 'status';").isEmpty());
+    }
+
+    private static void verificarAceite(Path pasta, AdaptadorSqlite sqlite, long idPedido, long idDoador, long idConta)
+            throws IOException {
+        AceiteDAO aceites = new AceiteDAO(sqlite);
+        exigir(aceites.buscarEstadoSolicitacao(idPedido).orElseThrow().status() == StatusSolicitacao.ABERTA);
+        var itens = List.of(new ItemSolicitacao("Caderno", 3));
+        long idAceite = aceites.registrarAceite(idPedido, idDoador, TipoAceite.TOTAL, itens, false);
+        exigir(idAceite > 0);
+        var aceite = aceites.listarPorDoador(idDoador).get(0);
+        exigir(aceite.id() == idAceite && aceite.status() == StatusAceite.RESERVADO && aceite.itens().size() == 1);
+        ItemSolicitacao reservado = aceite.itens().get(0);
+        exigir("Caderno".equals(reservado.material()) && reservado.quantidade() == 3);
+        exigir(!aceite.criadoEm().isBlank() && aceite.confirmacaoDoador() == ConfirmacaoAceite.PENDENTE);
+        exigir(aceites.buscarEstoqueDoador(idDoador).get("Caderno") == 17);
+        exigir(aceites.registrarConfirmacao(idAceite, idDoador, true, ConfirmacaoAceite.ENTREGUE));
+        exigir(aceites.registrarConfirmacao(idAceite, idConta, false, ConfirmacaoAceite.ENTREGUE));
+
+        AceiteDAO reaberto = new AceiteDAO(BancoLocal.abrir(pasta));
+        exigir(reaberto.listarPorSolicitacao(idPedido).get(0).status() == StatusAceite.ENTREGUE);
+        exigir(reaberto.buscarEstadoSolicitacao(idPedido).orElseThrow().status() == StatusSolicitacao.ENTREGUE);
+    }
+
     private static void exigirBancoVazio(AdaptadorSqlite sqlite) throws IOException {
-        exigir("0|0|0|0|0|0".equals(sqlite.executar("""
+        exigir("0|0|0|0|0|0|0|0".equals(sqlite.executar("""
                 SELECT (SELECT COUNT(*) FROM contas),
                        (SELECT COUNT(*) FROM contas_whatsapp),
                        (SELECT COUNT(*) FROM estoque_doador),
                        (SELECT COUNT(*) FROM solicitacoes),
                        (SELECT COUNT(*) FROM itens_solicitacao),
-                       (SELECT COUNT(*) FROM solicitacoes_whatsapp);
+                       (SELECT COUNT(*) FROM solicitacoes_whatsapp),
+                       (SELECT COUNT(*) FROM aceites),
+                       (SELECT COUNT(*) FROM itens_aceite);
                 """)));
     }
 
@@ -154,7 +220,8 @@ public final class CadastroWhatsAppTeste {
     private static void verificarApi(ContaBO contas, AdaptadorSqlite sqlite) throws IOException, InterruptedException {
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var endereco = new java.util.concurrent.atomic.AtomicReference<>("");
-        ContaWhatsApp api = new ContaWhatsApp(contas, new SolicitacaoBO(new PainelDoacoesDAO(sqlite)), "token-teste",
+        ContaWhatsApp api = new ContaWhatsApp(contas, new SolicitacaoBO(new PainelDoacoesDAO(sqlite)),
+                new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqlite)), "token-teste",
                 endereco::get);
         servidor.createContext("/", api::atender);
         servidor.start();
@@ -253,7 +320,8 @@ public final class CadastroWhatsAppTeste {
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         PainelDoacoesDAO painel = new PainelDoacoesDAO(sqlite);
         ContaWeb site = new ContaWeb(contas, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)), painel,
-                new SolicitacaoBO(painel), Map.of("AL", List.of("Maceió")));
+                new SolicitacaoBO(painel), new AceiteBO(new AceiteDAO(sqlite)), new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqlite)),
+                Map.of("AL", List.of("Maceió")));
         servidor.createContext("/", site::atender);
         servidor.start();
         try {

@@ -25,5 +25,7 @@ public interface ContaDAO {
     ResultadoVinculoWhatsApp vincularBeneficiarioPorTelefone(String conversa, String telefone, String variante)
             throws IOException;
 
-    boolean atualizarPerfilWhatsApp(String conversa, Conta conta, boolean receberAvisos) throws IOException;
+    boolean atualizarPerfilWhatsApp(String conversa, Conta conta, Boolean receberAvisos) throws IOException;
+
+    boolean podeAtivarAvisosPeloWhatsApp(long conta) throws IOException;
 }

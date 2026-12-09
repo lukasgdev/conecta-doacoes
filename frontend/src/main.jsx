@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
 import {
@@ -177,9 +177,157 @@ function DataHoraPedido({ valor, formatador }) {
   return valor ? <time dateTime={valor}>{formatador.format(new Date(valor))}</time> : <span aria-label="Horário indisponível">—</span>;
 }
 
-function Solicitacoes({ pedidos }) {
+function AcaoAceite({ pedido, enviarAoServidor, concluir }) {
+  const [aberto, definirAberto] = useState(false);
+  const [detalhe, definirDetalhe] = useState(null);
+  const [tipo, definirTipo] = useState("PARCIAL");
+  const [quantidades, definirQuantidades] = useState({});
+  const [tentativa, definirTentativa] = useState("");
+  const [aviso, definirAviso] = useState(null);
+  const [erro, definirErro] = useState("");
+  const [processando, definirProcessando] = useState(false);
+  const consulta = useRef(null);
+
+  useEffect(() => () => consulta.current?.abort(), []);
+
+  async function mudarAbertura(proximo) {
+    if (processando) return;
+    definirAberto(proximo);
+    consulta.current?.abort();
+    if (!proximo) return;
+
+    definirDetalhe(null);
+    definirQuantidades({});
+    definirAviso(null);
+    definirErro("");
+    definirTentativa("");
+    const controlador = new AbortController();
+    consulta.current = controlador;
+    try {
+      const dados = await enviarAoServidor("solicitacoes/detalhe?id=" + encodeURIComponent(pedido.id),
+        undefined, true, controlador.signal);
+      if (controlador.signal.aborted) return;
+      if (!dados.permiteAceite || !dados.itens.length) {
+        definirAberto(false);
+        concluir({ situacao: "REJEITADO", mensagem: "Este pedido já foi atendido ou não está mais aberto para aceite." });
+        return;
+      }
+      definirDetalhe(dados);
+      definirTipo(dados.permiteAceiteTotal ? "TOTAL" : "PARCIAL");
+    } catch (falha) {
+      if (!controlador.signal.aborted && falha.status !== 401) definirErro(mensagemDeErro(falha));
+    }
+  }
+
+  function editar() {
+    definirTentativa("");
+    definirAviso(null);
+    definirErro("");
+  }
+
+  async function enviar(evento) {
+    evento.preventDefault();
+    if (!detalhe || processando) return;
+    const itens = {};
+    if (tipo === "PARCIAL") {
+      for (const { material, restante } of detalhe.itens) {
+        const quantidade = Number(quantidades[material] || 0);
+        if (!Number.isInteger(quantidade) || quantidade < 0 || quantidade > restante) {
+          definirErro("Informe uma quantidade inteira até o saldo de cada material.");
+          return;
+        }
+        if (quantidade > 0) itens["item:" + material] = quantidade;
+      }
+      if (!Object.keys(itens).length) {
+        definirErro("Informe a quantidade de pelo menos um material.");
+        return;
+      }
+    }
+    definirErro("");
+    definirProcessando(true);
+    const chave = tentativa || crypto.randomUUID();
+    definirTentativa(chave);
+    try {
+      const resultado = await enviarAoServidor("solicitacoes/aceite", {
+        id: pedido.id, tipo, tentativa: chave, confirmouSemEstoque: Boolean(aviso), ...itens,
+      });
+      if (resultado.situacao === "AVISO_ESTOQUE_INSUFICIENTE") {
+        definirAviso(resultado);
+        return;
+      }
+      definirAberto(false);
+      concluir(resultado);
+    } catch (falha) {
+      if (falha.status !== 401) definirErro(mensagemDeErro(falha));
+    } finally {
+      definirProcessando(false);
+    }
+  }
+
+  return <Dialog.Root open={aberto} onOpenChange={mudarAbertura}>
+    <Dialog.Trigger asChild>
+      <Botao variant="outline" size="sm" className="order-assume" aria-label={"Assumir pedido " + pedido.id}><MaoComLivro /> Assumir</Botao>
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="order-dialog-overlay" />
+      <Dialog.Content className="order-dialog">
+        <div className="order-dialog-heading">
+          <Dialog.Title>Assumir pedido #{pedido.id}</Dialog.Title>
+          <Dialog.Description>Reserve materiais para entregar a {pedido.person}.</Dialog.Description>
+        </div>
+        {!detalhe && !erro && <p role="status">Consultando materiais disponíveis…</p>}
+        <form className="accept-order-form" onSubmit={enviar}>
+          {detalhe && <fieldset disabled={processando || Boolean(aviso)}>
+            <legend>Forma de aceite</legend>
+            {detalhe.permiteAceiteTotal && <label><input type="radio" name="tipo-aceite" checked={tipo === "TOTAL"}
+              onChange={() => { definirTipo("TOTAL"); editar(); }} /> Assumir tudo</label>}
+            <label><input type="radio" name="tipo-aceite" checked={tipo === "PARCIAL"}
+              onChange={() => { definirTipo("PARCIAL"); editar(); }} /> Assumir parte</label>
+            <ul className="order-dialog-items" aria-label="Materiais a atender">
+              {detalhe.itens.map(({ material, restante }) => <li key={material}>
+                <div><strong>{material}</strong><div>{restante} un. a atender</div></div>
+                {tipo === "PARCIAL" && <Entrada type="number" min="0" max={restante} step="1"
+                  aria-label={"Quantidade de " + material} value={quantidades[material] ?? ""}
+                  onChange={evento => {
+                    definirQuantidades({ ...quantidades, [material]: evento.target.value });
+                    editar();
+                  }} />}
+              </li>)}
+            </ul>
+          </fieldset>}
+          {aviso && <div className="notice" role="alert">
+            <p>Você confirma que consegue entregar mesmo assim?</p>
+            <ul>{aviso.itensFaltantes.map(item => <li key={item.material}>
+              {item.material}: {item.solicitado} un. para entregar, {item.disponivelNoEstoque} un. no estoque.
+            </li>)}</ul>
+          </div>}
+          {erro && <p className="notice notice-error" role="alert">{erro}</p>}
+          <div className="accept-order-actions">
+            {aviso
+              ? <Botao type="button" variant="outline" disabled={processando} onClick={editar}>Voltar</Botao>
+              : <Dialog.Close asChild><Botao type="button" variant="outline" disabled={processando}>Cancelar</Botao></Dialog.Close>}
+            {detalhe && <Botao type="submit" disabled={processando}>
+              {processando ? "Confirmando…" : aviso ? "Confirmar mesmo assim" : "Confirmar aceite"}
+            </Botao>}
+          </div>
+        </form>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+function Solicitacoes({ pedidos, enviarAoServidor, recarregar }) {
+  const [resultado, definirResultado] = useState(null);
+  const confirmado = resultado?.situacao === "CONFIRMADO";
+  function concluir(resposta) {
+    definirResultado(resposta);
+    recarregar();
+  }
   return <>
-    <CabecalhoPagina titulo="Solicitações" descricao="Consulte os materiais solicitados pelos beneficiários." arte={[coracoes, logo, lanterna]} />
+    <CabecalhoPagina titulo="Solicitações" descricao="Veja quais materiais ainda precisam de doação." arte={[coracoes, logo, lanterna]} />
+    {resultado && <p className={"notice action-notice" + (confirmado ? "" : " notice-error")} role={confirmado ? "status" : "alert"}>
+      {confirmado ? "Aceite confirmado. Os materiais foram reservados." : resultado.mensagem}
+    </p>}
     <Cartao className="surface orders-panel">
       <div className="panel-heading"><h2>Solicitações dos beneficiários</h2><span className="panel-count">{pedidos.length} {pedidos.length === 1 ? "solicitação" : "solicitações"}</span></div>
       <div className="table-wrap"><table role="table" aria-label="Solicitações dos beneficiários">
@@ -191,10 +339,10 @@ function Solicitacoes({ pedidos }) {
             <td role="cell"><span className="order-mobile-label" aria-hidden="true">Data</span><DataHoraPedido valor={pedido.createdAt} formatador={formatoDataPedido} /></td>
             <td role="cell"><span className="order-mobile-label" aria-hidden="true">Hora</span><DataHoraPedido valor={pedido.createdAt} formatador={formatoHoraPedido} /></td>
             <td role="cell">
-              <Botao variant="outline" size="sm" className="order-assume" disabled aria-label={"Assumir pedido " + pedido.id + " (indisponível)"}><MaoComLivro /> Assumir</Botao>
+              <AcaoAceite pedido={pedido} enviarAoServidor={enviarAoServidor} concluir={concluir} />
             </td>
           </tr>)}
-          {!pedidos.length && <tr><td className="orders-empty" colSpan={6}>Nenhuma solicitação recebida.</td></tr>}
+          {!pedidos.length && <tr><td className="orders-empty" colSpan={6}>Nenhuma solicitação disponível para aceite.</td></tr>}
         </tbody>
       </table></div>
     </Cartao>
@@ -369,13 +517,100 @@ function TelaAcesso({ cadastro, navegar, entrar, cadastrar, contaCriada, avisoAc
   </div>;
 }
 
+function PreferenciaAvisos({ enviarAoServidor }) {
+  const [dados, definirDados] = useState(null);
+  const [codigo, definirCodigo] = useState("");
+  const [erro, definirErro] = useState("");
+  const [processando, definirProcessando] = useState(false);
+  const aguardando = dados?.codigo === "PENDENTE" || dados?.codigo === "EM_ENVIO";
+  const podeConfirmar = ["EM_ENVIO", "ENVIADO", "INCERTO"].includes(dados?.codigo);
+
+  useEffect(() => {
+    if (processando || (dados && !aguardando && dados.conectado)) return;
+    const controlador = new AbortController();
+    let espera;
+    async function consultar() {
+      try {
+        const resposta = await enviarAoServidor("whatsapp/avisos", undefined, true, controlador.signal);
+        if (controlador.signal.aborted) return;
+        definirDados(resposta);
+        if (["PENDENTE", "EM_ENVIO"].includes(resposta.codigo) || !resposta.conectado) {
+          espera = setTimeout(consultar, 2500);
+        }
+      } catch (falha) {
+        if (!controlador.signal.aborted && falha.status !== 401) {
+          definirErro(mensagemDeErro(falha));
+          espera = setTimeout(consultar, 5000);
+        }
+      }
+    }
+    void consultar();
+    return () => {
+      controlador.abort();
+      clearTimeout(espera);
+    };
+  }, [processando, aguardando, dados?.conectado]);
+
+  async function alterar(acao) {
+    if (processando) return;
+    definirProcessando(true);
+    definirErro("");
+    try {
+      definirDados(await enviarAoServidor("whatsapp/avisos",
+        acao === "confirmar" ? { acao, codigo } : { acao }));
+      definirCodigo("");
+    } catch (falha) {
+      if (falha.status !== 401) {
+        definirErro(mensagemDeErro(falha));
+        try {
+          definirDados(await enviarAoServidor("whatsapp/avisos"));
+        } catch {
+          // Preserva a mensagem da operação que falhou.
+        }
+      }
+    } finally {
+      definirProcessando(false);
+    }
+  }
+
+  return <section className="accept-order-form" aria-label="Avisos de aceite">
+    <h3>Receber avisos de aceite pelo WhatsApp</h3>
+    {!dados && !erro && <p role="status">Consultando preferência…</p>}
+    {dados && <p>Número cadastrado <strong>{dados.telefone}</strong></p>}
+    {dados?.ativa && <>
+      <p role="status">Avisos ativados.</p>
+      <Botao type="button" variant="outline" onClick={() => alterar("desativar")} disabled={processando}>Desativar avisos</Botao>
+    </>}
+    {dados && !dados.ativa && <form className="accept-order-form" onSubmit={evento => {
+      evento.preventDefault();
+      void alterar("confirmar");
+    }}>
+      <p>Confirme seu número para receber os avisos no WhatsApp.</p>
+      {aguardando && <p role="status">Enviando código…</p>}
+      {dados.codigo === "ENVIADO" && <p role="status">Confira o código recebido no WhatsApp.</p>}
+      {dados.codigo === "INCERTO" && <p role="status">Se o código chegou, você já pode digitá-lo.</p>}
+      {["INDISPONIVEL", "FALHOU"].includes(dados.codigo) && <p role="alert">O código não pôde ser enviado. Confira o número e tente novamente.</p>}
+      {!dados.conectado && <p role="status">WhatsApp desconectado ou indisponível no momento.</p>}
+      {podeConfirmar && <CampoTexto id="codigo-avisos" rotulo="Código de seis dígitos"
+        inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6}
+        value={codigo} onChange={evento => definirCodigo(evento.target.value)} disabled={processando} />}
+      <div className="accept-order-actions">
+        <Botao type="button" variant="outline" disabled={processando || aguardando || !dados.conectado}
+          onClick={() => alterar("solicitar")}>{podeConfirmar ? "Enviar novo código" : "Enviar código"}</Botao>
+        {podeConfirmar && <Botao type="submit" disabled={processando || !/^[0-9]{6}$/.test(codigo)}>Confirmar número</Botao>}
+      </div>
+    </form>}
+    {erro && <p role="alert" className="notice notice-error">{erro}</p>}
+  </section>;
+}
+
 function AcaoCabecalho({ doador, enviarAoServidor, recarregar }) {
   const [aberto, definirAberto] = useState(false);
   const [codigo, definirCodigo] = useState("");
   const [mensagem, definirMensagem] = useState("");
   const [processando, definirProcessando] = useState(false);
   const [material, definirMaterial] = useState("");
-  const titulo = doador ? "Adicionar ao estoque" : "Vincular WhatsApp";
+  const titulo = doador ? "Adicionar ao estoque" : "WhatsApp";
 
   function alterarAbertura(valor) {
     if (processando) return;
@@ -414,8 +649,9 @@ function AcaoCabecalho({ doador, enviarAoServidor, recarregar }) {
       <Dialog.Content className="order-dialog">
         <div className="order-dialog-heading">
           <Dialog.Title>{titulo}</Dialog.Title>
-          <Dialog.Description>{doador ? "Adicione unidades ao seu estoque de materiais." : "Gere um código e envie ao bot quando ele pedir o vínculo da conta."}</Dialog.Description>
+          <Dialog.Description>{doador ? "Adicione unidades ao seu estoque de materiais." : "Gerencie os avisos de aceite e o vínculo da conta com o bot."}</Dialog.Description>
         </div>
+        {!doador && aberto && <PreferenciaAvisos enviarAoServidor={enviarAoServidor} />}
         {mensagem && <p role="alert" className="notice notice-error">{mensagem}</p>}
         {codigo && <p className="notice whatsapp-code"><code>{codigo}</code></p>}
         <form className="account-form" onSubmit={enviar} aria-busy={processando}>
@@ -425,10 +661,14 @@ function AcaoCabecalho({ doador, enviarAoServidor, recarregar }) {
             </div>
             <CampoTexto id="estoque-quantidade" nome="quantidade" rotulo="Quantidade" type="number" min="1" max="2147483647" step="1" disabled={processando} />
           </>}
+          {!doador && <div className="order-dialog-heading">
+            <h3>Vincular conversa ao cadastro</h3>
+            <p>Gere um código de vínculo e envie ao bot quando ele pedir.</p>
+          </div>}
           <div className="account-actions">
             <Dialog.Close asChild><Botao type="button" variant="outline" disabled={processando}>Fechar</Botao></Dialog.Close>
             <Botao type="submit" disabled={processando || (doador && !material)}>
-              {processando ? "Aguarde…" : doador ? "Adicionar" : codigo ? "Gerar novo código" : "Gerar código"}
+              {processando ? "Aguarde…" : doador ? "Adicionar" : codigo ? "Gerar novo código de vínculo" : "Gerar código de vínculo"}
             </Botao>
           </div>
         </form>
@@ -546,9 +786,9 @@ function Aplicacao() {
     }
   }, [usuario, rascunho]);
 
-  async function enviarAoServidor(caminho, campos, exigeSessao = true) {
+  async function enviarAoServidor(caminho, campos, exigeSessao = true, sinal) {
     try {
-      return await consultarApi(caminho, { campos, tokenCsrf });
+      return await consultarApi(caminho, { campos, tokenCsrf, sinal });
     } catch (erro) {
       if (exigeSessao && erro.status === 401) expirarSessao();
       throw erro;
@@ -672,7 +912,8 @@ function Aplicacao() {
                   <CabecalhoPagina titulo="Meu estoque de materiais" arte={lanterna} />
                   <Estoque itens={dadosAtuais} />
                 </>}
-                {paginaAtiva === "/solicitacoes" && <Solicitacoes pedidos={dadosAtuais} />}
+                {paginaAtiva === "/solicitacoes" && <Solicitacoes pedidos={dadosAtuais}
+                  enviarAoServidor={enviarAoServidor} recarregar={recarregar} />}
               </>}
               {!usuario && <TelaAcesso cadastro={paginaAtiva === "/cadastro"} navegar={navegar} entrar={entrar} cadastrar={cadastrar} contaCriada={contaCriada} avisoAcesso={avisoAcesso} />}
             </motion.div>

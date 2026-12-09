@@ -1,13 +1,19 @@
 const { criarRecebedor } = require('./receber-mensagem');
 
 // Executado na página do WhatsApp, com o estado da conexão e a mensagem originais.
-function operarNaPagina(resposta) {
+function operarNaPagina(resposta, aviso) {
   const wpp = globalThis.WPP;
   const socket = wpp?.whatsapp?.Socket;
   if (socket?.state !== 'CONNECTED' || socket?.stream !== 'CONNECTED' ||
       !wpp.conn.isRegistered() || !wpp.conn.isOnline() ||
       !(wpp.conn.isMainReady() || wpp.whatsapp.Stream?.mode === 'MAIN')) {
     return false;
+  }
+  if (aviso) {
+    return wpp.chat.sendTextMessage(aviso.destino, aviso.texto, { waitForAck: true }).then(resultado => {
+      if (!(resultado?.ack >= 1)) throw new Error('O WhatsApp não confirmou o envio.');
+      return true;
+    });
   }
   if (!resposta) return true;
 
@@ -94,4 +100,4 @@ async function registrarAtendimento(cliente, { responder, agora, aoConectar }) {
   await conferirConexao();
 }
 
-module.exports = { registrarAtendimento };
+module.exports = { registrarAtendimento, operarNaPagina };

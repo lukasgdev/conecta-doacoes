@@ -60,11 +60,19 @@ O cadastro pelo site exige um e-mail único. Na tela **Entrar**, informe o e-mai
 - **Doador.** Em **Estoque**, use **Adicionar material** para somar unidades ao seu saldo. Em **Solicitações**, consulte os pedidos por solicitante e abra **Ver materiais** para ver as quantidades.
 - **Beneficiário.** O **Catálogo** soma as quantidades disponíveis de todos os doadores. Adicione os materiais ao **Carrinho**, ajuste as quantidades e confirme o pedido. A confirmação não reserva nem desconta unidades.
 
-A interface do doador exibe um traço no campo de horário e mantém a ação **Assumir** desativada.
+A interface do doador exibe um traço no campo de horário. Na página **Solicitações**, o botão **Assumir** permite reservar todos os materiais de um pedido aberto ou escolher parte das quantidades ainda disponíveis. Se o estoque do doador for insuficiente, o site pede confirmação antes de fazer a reserva.
+
+### Testar os avisos de aceite
+
+1. Com o WhatsApp do projeto conectado, entre no site como beneficiário. Abra **WhatsApp → Receber avisos de aceite pelo WhatsApp**.
+2. Clique em **Enviar código** e confirme no site o código recebido no número do cadastro. Pode ser um número que nunca conversou com o bot.
+3. Crie um pedido e aceite pelo menos um dos materiais em outra conta, de doador. O aviso lista as quantidades reservadas e informa se ainda faltam materiais.
+
+Quem já autorizou os avisos no bot pode continuar usando essa preferência. O beneficiário pode desativá-la pelo site ou pelo menu **Atualizar cadastro** do bot. Se o WhatsApp desconectar antes do envio de um aviso, o pedido continua reservado e o aviso aguarda a reconexão.
 
 ## Banco local
 
-O site e o chatbot usam `dados-locais/conecta-doacoes.sqlite`. O servidor cria o arquivo e as tabelas na primeira execução. Ao abrir um banco antigo, aplica as migrações de e-mail opcional e de status das solicitações conforme o esquema existente, preservando contas, estoque, solicitações e vínculos com o WhatsApp.
+O site e o chatbot usam `dados-locais/conecta-doacoes.sqlite`. O Java cria o arquivo e as tabelas na primeira execução. Ao abrir um banco antigo, aplica internamente as migrações de e-mail opcional e de status das solicitações, preservando contas, estoque, solicitações e vínculos com o WhatsApp.
 
 Para começar com um banco vazio, encerre o projeto, apague apenas `dados-locais/conecta-doacoes.sqlite` e inicie novamente. A sessão e os rascunhos do chatbot ficam em `dados-locais/whatsapp/`. No site, o carrinho fica na aba do beneficiário até a confirmação do pedido ou a saída da conta.
 

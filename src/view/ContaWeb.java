@@ -1,9 +1,15 @@
 package view;
 
 import bo.ExcecaoCadastroInvalido;
+import bo.AceiteBO;
+import bo.AvisoWhatsAppBO;
+import bo.ExcecaoAvisoWhatsApp;
 import bo.ContaBO;
+import bo.ItemSolicitacao;
 import bo.Solicitacao;
 import bo.SolicitacaoBO;
+import bo.StatusSolicitacao;
+import bo.TipoAceite;
 import dao.PainelDoacoesDAO;
 import bo.Conta;
 import bo.TipoConta;
@@ -12,6 +18,7 @@ import bo.ExcecaoEstoqueInvalido;
 import bo.ExcecaoEmailJaCadastrado;
 import com.sun.net.httpserver.HttpExchange;
 import vo.AcessoVO;
+import vo.AceiteVO;
 import vo.CadastroContaVO;
 import vo.ItemEstoqueVO;
 
@@ -35,22 +42,28 @@ import java.util.stream.Collectors;
 final class ContaWeb {
     private static final int DURACAO_SESSAO = 1_800;
     private static final Pattern MARCADOR = Pattern.compile("\\{\\{([a-z-]+)}}");
-    private static final Map<String, String> ROTAS_API = Map.of(
-            "/api/sessao", "GET", "/api/localidades", "GET", "/api/catalogo", "GET",
-            "/api/entrar", "POST", "/api/cadastro", "POST", "/api/sair", "POST",
-            "/api/estoque", "GET, POST", "/api/solicitacoes", "GET, POST", "/api/whatsapp", "POST",
-            "/api/acesso-whatsapp", "POST");
+    private static final Pattern CONSULTA_PEDIDO = Pattern.compile("id=([0-9]+)");
+    private static final Map<String, String> ROTAS_API = Map.ofEntries(
+            Map.entry("/api/sessao", "GET"), Map.entry("/api/localidades", "GET"),
+            Map.entry("/api/catalogo", "GET"), Map.entry("/api/entrar", "POST"),
+            Map.entry("/api/cadastro", "POST"), Map.entry("/api/sair", "POST"),
+            Map.entry("/api/estoque", "GET, POST"), Map.entry("/api/solicitacoes", "GET, POST"),
+            Map.entry("/api/solicitacoes/detalhe", "GET"), Map.entry("/api/solicitacoes/aceite", "POST"),
+            Map.entry("/api/whatsapp", "POST"), Map.entry("/api/acesso-whatsapp", "POST"),
+            Map.entry("/api/whatsapp/avisos", "GET, POST"));
     private final Map<String, List<String>> localidades;
     private final String gruposMunicipios;
     private final PainelDoacoesDAO painel;
     private final ContaBO contas;
     private final EstoqueDoadorBO estoque;
     private final SolicitacaoBO solicitacoes;
+    private final AceiteBO aceites;
+    private final AvisoWhatsAppBO avisos;
     private final Map<String, String> paginas;
     private final Map<String, Sessao> sessoes = new ConcurrentHashMap<>();
 
     ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel, SolicitacaoBO solicitacoes,
-             Map<String, List<String>> localidades) throws IOException {
+             AceiteBO aceites, AvisoWhatsAppBO avisos, Map<String, List<String>> localidades) throws IOException {
         this.localidades = localidades;
         StringBuilder grupos = new StringBuilder();
         localidades.forEach((uf, nomes) -> {
@@ -63,6 +76,8 @@ final class ContaWeb {
         this.contas = contas;
         this.estoque = estoque;
         this.solicitacoes = solicitacoes;
+        this.aceites = aceites;
+        this.avisos = avisos;
         this.paginas = Map.of(
                 "/solicitacao", lerArquivo("solicitacao.html"),
                 "/entrar", lerArquivo("entrar.html"),
@@ -172,6 +187,8 @@ final class ContaWeb {
             FrontendWeb.responder(requisicao, 400, Map.of("error", falha.getMessage(), "errors", falha.erros()));
         } catch (ExcecaoEmailJaCadastrado falha) {
             FrontendWeb.responder(requisicao, 409, Map.of("error", falha.getMessage()));
+        } catch (ExcecaoAvisoWhatsApp falha) {
+            FrontendWeb.responder(requisicao, 422, Map.of("error", falha.getMessage()));
         } catch (NumberFormatException falha) {
             FrontendWeb.responder(requisicao, 400, Map.of("error", "Informe um número inteiro válido."));
         } catch (IllegalArgumentException | IllegalStateException falha) {
@@ -199,13 +216,16 @@ final class ContaWeb {
                 exigirPerfil(sessao, TipoConta.DOADOR);
                 yield pedidosFrontend();
             }
+            case "/api/solicitacoes/detalhe" ->
+                    detalharPedido(exigirPerfil(sessao, TipoConta.DOADOR), requisicao.getRequestURI().getRawQuery());
+            case "/api/whatsapp/avisos" -> preferenciaAvisos(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId());
             default -> throw new FalhaFrontend(404, "Operação inexistente.");
         };
         FrontendWeb.responder(requisicao, 200, dados);
     }
 
     private void gravarFrontend(HttpExchange requisicao, String caminho, Sessao sessao, Map<String, String> campos)
-            throws IOException {
+            throws IOException, ExcecaoAvisoWhatsApp {
         Object dados = switch (caminho) {
             case "/api/entrar" -> {
                 if (sessao != null) throw new FalhaFrontend(409, "Já existe uma sessão ativa.");
@@ -235,34 +255,121 @@ final class ContaWeb {
             }
             case "/api/solicitacoes" -> Map.of("id",
                     confirmarCarrinho(exigirPerfil(sessao, TipoConta.BENEFICIARIO), campos));
+            case "/api/solicitacoes/aceite" -> registrarAceite(exigirPerfil(sessao, TipoConta.DOADOR), campos);
             case "/api/whatsapp" -> Map.of("code",
                     contas.gerarCodigoVinculo(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId()));
+            case "/api/whatsapp/avisos" -> {
+                long conta = exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId();
+                switch (campos.getOrDefault("acao", "")) {
+                    case "solicitar" -> avisos.solicitarCodigo(conta);
+                    case "confirmar" -> avisos.confirmar(conta, campos.getOrDefault("codigo", "").strip());
+                    case "desativar" -> avisos.desativar(conta);
+                    default -> throw new FalhaFrontend(400, "Ação de avisos inválida.");
+                }
+                yield preferenciaAvisos(conta);
+            }
             default -> throw new FalhaFrontend(404, "Operação inexistente.");
         };
         FrontendWeb.responder(requisicao, 200, dados);
     }
 
+    private Map<String, Object> preferenciaAvisos(long conta) throws IOException {
+        var preferencia = avisos.consultar(conta);
+        return Map.of("telefone", preferencia.telefone(), "ativa", preferencia.ativa(),
+                "conectado", preferencia.conectado(), "codigo", preferencia.codigo().name());
+    }
+
     private long confirmarCarrinho(Sessao sessao, Map<String, String> campos) throws IOException {
         String confirmacao = campos.getOrDefault("confirmacao", "");
         if (!confirmacao.matches("[0-9a-f-]{36}")) throw new FalhaFrontend(400, "Confirmação inválida.");
-        Long enviada = sessao.confirmacoes().get(confirmacao);
-        if (enviada != null) return enviada;
+        synchronized (sessao.confirmacoes()) {
+            Long enviada = sessao.confirmacoes().get(confirmacao);
+            if (enviada != null) return enviada;
 
-        Solicitacao pedido = new Solicitacao();
-        for (String material : EstoqueDoadorBO.MATERIAIS) {
-            if (campos.containsKey(material)) {
-                solicitacoes.adicionarItem(pedido, material, Integer.parseInt(campos.get(material)));
+            Solicitacao pedido = new Solicitacao();
+            for (String material : EstoqueDoadorBO.MATERIAIS) {
+                if (campos.containsKey(material)) {
+                    solicitacoes.adicionarItem(pedido, material, Integer.parseInt(campos.get(material)));
+                }
+            }
+            long id = solicitacoes.confirmar(sessao.contaId(), pedido, null);
+            sessao.confirmacoes().put(confirmacao, id);
+            return id;
+        }
+    }
+
+    private Map<String, Object> detalharPedido(Sessao sessao, String consulta) throws IOException {
+        Matcher id = CONSULTA_PEDIDO.matcher(consulta == null ? "" : consulta);
+        if (!id.matches()) throw new FalhaFrontend(400, "Informe uma solicitação válida.");
+        AceiteVO.DetalheSolicitacao detalhe = aceites.detalharParaDoador(idPedido(id.group(1)), sessao.contaId());
+        return Map.of("status", detalhe.status().name(), "permiteAceiteTotal", detalhe.permiteAceiteTotal(),
+                "permiteAceite", detalhe.permiteAceiteTotal()
+                        || detalhe.status() == StatusSolicitacao.PARCIALMENTE_RESERVADA,
+                "itens", detalhe.itens().stream().filter(item -> item.restante() > 0)
+                        .map(item -> Map.of("material", item.material(), "restante", item.restante())).toList());
+    }
+
+    private Map<String, Object> registrarAceite(Sessao sessao, Map<String, String> campos) throws IOException {
+        long pedido = idPedido(campos.getOrDefault("id", ""));
+        TipoAceite tipo = switch (campos.getOrDefault("tipo", "")) {
+            case "TOTAL" -> TipoAceite.TOTAL;
+            case "PARCIAL" -> TipoAceite.PARCIAL;
+            default -> throw new FalhaFrontend(400, "Escolha o aceite total ou parcial.");
+        };
+        String tentativa = campos.getOrDefault("tentativa", "");
+        if (!tentativa.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+            throw new FalhaFrontend(400, "Tentativa de aceite inválida.");
+        }
+        boolean confirmou = switch (campos.getOrDefault("confirmouSemEstoque", "false")) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new FalhaFrontend(400, "Confirmação de estoque inválida.");
+        };
+        List<ItemSolicitacao> itens = new ArrayList<>();
+        for (var campo : campos.entrySet()) {
+            if (!campo.getKey().startsWith("item:")) continue;
+            String material = campo.getKey().substring("item:".length());
+            if (tipo != TipoAceite.PARCIAL || !EstoqueDoadorBO.MATERIAIS.contains(material)) {
+                throw new FalhaFrontend(400, "Material inválido para este aceite.");
+            }
+            itens.add(new ItemSolicitacao(material, Integer.parseInt(campo.getValue())));
+        }
+        if (tipo == TipoAceite.PARCIAL && itens.isEmpty()) {
+            throw new FalhaFrontend(400, "Informe a quantidade de pelo menos um material.");
+        }
+        Map<String, String> dados = new HashMap<>(campos);
+        dados.remove("token");
+        AceiteVO.Resultado resultado;
+        synchronized (sessao.aceitesConfirmados()) {
+            AceiteConfirmado anterior = sessao.aceitesConfirmados().get(tentativa);
+            if (anterior != null) {
+                if (!anterior.dados().equals(dados)) {
+                    throw new FalhaFrontend(409, "Esta tentativa já foi usada para outro aceite.");
+                }
+                resultado = anterior.resultado();
+            } else {
+                resultado = aceites.solicitarAceite(pedido, sessao.contaId(), tipo, itens, confirmou);
+                if (resultado.situacao() == AceiteVO.SituacaoResultado.CONFIRMADO) {
+                    sessao.aceitesConfirmados().put(tentativa, new AceiteConfirmado(Map.copyOf(dados), resultado));
+                }
             }
         }
-        long id = solicitacoes.confirmar(sessao.contaId(), pedido, null);
-        sessao.confirmacoes().put(confirmacao, id);
+        return Map.of("situacao", resultado.situacao().name(), "aceiteId", resultado.aceiteId(),
+                "mensagem", resultado.mensagem(), "itensFaltantes", resultado.itensFaltantes().stream()
+                        .map(item -> Map.of("material", item.material(), "solicitado", item.solicitado(),
+                                "disponivelNoEstoque", item.disponivelNoEstoque())).toList());
+    }
+
+    private static long idPedido(String valor) {
+        long id = Long.parseLong(valor);
+        if (id <= 0) throw new FalhaFrontend(400, "Informe uma solicitação válida.");
         return id;
     }
 
     private List<Map<String, Object>> pedidosFrontend() throws IOException {
         record Pedido(String nome, List<Map<String, Object>> itens) {}
         Map<String, Pedido> pedidos = new LinkedHashMap<>();
-        for (var linha : painel.solicitados()) {
+        for (var linha : painel.saldoParaAceite()) {
             Pedido pedido = pedidos.computeIfAbsent(linha.pedido(), id -> new Pedido(linha.nome(), new ArrayList<>()));
             pedido.itens().add(Map.of("name", linha.material(), "quantity", linha.quantidade()));
         }
@@ -287,7 +394,11 @@ final class ContaWeb {
         }
         Sessao sessao = obterSessao(requisicao);
         if ("/solicitacao".equals(caminho)) {
-            if (beneficiarioAutorizado(requisicao, sessao)) exibirSolicitacao(requisicao, sessao, 200, "");
+            if (beneficiarioAutorizado(requisicao, sessao)) {
+                synchronized (sessao.rascunho()) {
+                    exibirSolicitacao(requisicao, sessao, 200, "");
+                }
+            }
             return;
         }
         if ("/area-doador".equals(caminho) || "/area-beneficiario".equals(caminho)) {
@@ -344,7 +455,11 @@ final class ContaWeb {
             return;
         }
         if ("/solicitacao".equals(caminho)) {
-            if (beneficiarioAutorizado(requisicao, sessao)) alterarSolicitacao(requisicao, sessao, campos);
+            if (beneficiarioAutorizado(requisicao, sessao)) {
+                synchronized (sessao.rascunho()) {
+                    alterarSolicitacao(requisicao, sessao, campos);
+                }
+            }
             return;
         }
         if ("/area-doador".equals(caminho)) {
@@ -567,7 +682,7 @@ final class ContaWeb {
         sessoes.values().removeIf(sessao -> !sessao.expiraEm().isAfter(agora));
         String identificador = UUID.randomUUID().toString();
         Sessao sessao = new Sessao(autenticada.id(), autenticada.email(), autenticada.nomeCompleto(),
-                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao(), new HashMap<>());
+                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao(), new HashMap<>(), new HashMap<>());
         sessoes.put(identificador, sessao);
         definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO, seguro);
         return sessao;
@@ -653,11 +768,14 @@ final class ContaWeb {
     }
 
     private record Sessao(long contaId, String email, String nomeCompleto, TipoConta tipo, Instant expiraEm,
-                          Solicitacao rascunho, Map<String, Long> confirmacoes) {
+                          Solicitacao rascunho, Map<String, Long> confirmacoes,
+                          Map<String, AceiteConfirmado> aceitesConfirmados) {
         private String area() {
             return tipo == TipoConta.DOADOR ? "/area-doador" : "/area-beneficiario";
         }
     }
+
+    private record AceiteConfirmado(Map<String, String> dados, AceiteVO.Resultado resultado) {}
 
     private static final class FalhaFrontend extends RuntimeException {
         private final int codigo;

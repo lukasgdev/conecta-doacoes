@@ -401,6 +401,12 @@ th { background: #eff1e7; font-size: .875rem; }
 .order-dialog-items li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .order-dialog-items li + li { border-top: 1px solid var(--line); }
 .order-dialog > button { justify-self: end; }
+.accept-order-form, .accept-order-form fieldset { display: grid; gap: 12px; }
+.accept-order-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.accept-order-form legend { font-weight: 650; margin-bottom: 8px; }
+.accept-order-form .order-dialog-items li { align-items: center; }
+.accept-order-form .order-dialog-items input { width: 5.5rem; }
+.accept-order-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .order-mobile-label { display: none; }
 @media (max-width: 720px) {
   .orders-panel thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }

@@ -6,6 +6,7 @@ const { registrarAtendimento } = require('./conexao-whatsapp');
 const { criarRascunhos } = require('./rascunhos');
 const { abrirSessaoWhatsApp } = require('./sessao-whatsapp');
 const { criarIdentidadeWhatsApp } = require('./identidade-whatsapp');
+const { observarAvisosWhatsApp } = require('./avisos-whatsapp');
 
 const motivosVinculo = {
   SEM_TELEFONE: 'o WhatsApp não forneceu o telefone do remetente',
@@ -70,6 +71,7 @@ async function iniciar() {
     responder,
     aoConectar: () => console.log('WhatsApp conectado. Envie uma mensagem nova de outro número para iniciar o atendimento.'),
   });
+  observarAvisosWhatsApp(cliente, consultarJava);
 }
 
 iniciar().catch((erro) => {

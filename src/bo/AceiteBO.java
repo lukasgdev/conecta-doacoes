@@ -150,7 +150,7 @@ public final class AceiteBO {
             );
             if (aceiteId == 0) {
                 resultados.add(AceiteVO.Resultado.rejeitado(
-                        "Não foi possível concluir o aceite porque o pedido mudou de estado."));
+                        "Não foi possível concluir o aceite. Atualize o pedido e confira o saldo e o estoque."));
             } else {
                 String msg = intencao.tipo() == TipoAceite.TOTAL
                         ? "Aceite total confirmado com sucesso."

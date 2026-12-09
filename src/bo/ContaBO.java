@@ -183,8 +183,14 @@ public final class ContaBO {
                 campos.getOrDefault("bairro", atual.bairro()), campos.getOrDefault("cep", atual.cep()),
                 campos.getOrDefault("municipio", atual.municipio()), campos.getOrDefault("estado", atual.estado()));
         Conta validada = prepararConta(atual.id(), TipoConta.BENEFICIARIO, dados, false);
-        boolean avisos = campos.containsKey("receberAvisos") ? "true".equals(campos.get("receberAvisos"))
-                : perfil.get().receberAvisos();
+        Boolean avisos = null;
+        if (campos.containsKey("receberAvisos")) {
+            validarCampoWhatsApp("receberAvisos", campos.get("receberAvisos"), null, null);
+            avisos = Boolean.valueOf(campos.get("receberAvisos"));
+            if (avisos && !contas.podeAtivarAvisosPeloWhatsApp(atual.id())) {
+                throw new ExcecaoCadastroInvalido(List.of("Confirme o novo número para receber avisos pelo site."));
+            }
+        }
         if (!contas.atualizarPerfilWhatsApp(conversa, validada, avisos)) throw new ExcecaoEmailJaCadastrado();
         return true;
     }

@@ -96,6 +96,24 @@ public final class PainelDoacoesDAO {
                 """);
     }
 
+    public List<Linha> saldoParaAceite() throws IOException {
+        return consultar("""
+                WITH saldos AS (
+                    SELECT c.nome_completo, i.material, s.id, i.rowid AS ordem,
+                           i.quantidade - COALESCE((
+                               SELECT SUM(ia.quantidade)
+                               FROM aceites a JOIN itens_aceite ia ON ia.aceite_id = a.id
+                               WHERE a.solicitacao_id = s.id AND a.status != 'CANCELADO' AND ia.material = i.material
+                           ), 0) AS restante
+                    FROM solicitacoes s JOIN contas c ON c.id = s.beneficiario_id
+                    JOIN itens_solicitacao i ON i.solicitacao_id = s.id
+                    WHERE s.status IN ('ABERTA', 'PARCIALMENTE_RESERVADA')
+                )
+                SELECT hex(nome_completo), hex(material), restante, id
+                FROM saldos WHERE restante > 0 ORDER BY id DESC, ordem;
+                """);
+    }
+
     private List<Linha> consultar(String sql) throws IOException {
         List<Linha> linhas = new ArrayList<>();
         for (String linha : sqlite.executar(sql).lines().toList()) {
