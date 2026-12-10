@@ -15,6 +15,7 @@ import { Entrada } from "./components/ui/input";
 import { Rotulo } from "./components/ui/label";
 import { Seletor, ConteudoSeletor, ItemSeletor, AcionadorSeletor, ValorSeletor } from "./components/ui/select";
 import { consultarApi, mensagemDeErro } from "./api";
+import ConfirmarRemocao from "./confirmacao";
 import "./style.css";
 
 const Estoque = lazy(() => import("./stock"));
@@ -26,7 +27,9 @@ const fotos = import.meta.env.BASE_URL + "materiais.png";
 const nomesMateriais = ["Caderno", "Lápis", "Borracha", "Régua", "Caneta"];
 const formatoDataPedido = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Fortaleza" });
 const formatoHoraPedido = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short", timeZone: "America/Fortaleza" });
-const navegacaoBeneficiario = [["/area-beneficiario", "Catálogo", BookOpen], ["/carrinho", "Carrinho", ShoppingBag]];
+const navegacaoBeneficiario = [["/area-beneficiario", "Catálogo", BookOpen], ["/carrinho", "Carrinho", ShoppingBag],
+  ["/minhas-solicitacoes", "Minhas solicitações", ClipboardList]];
+const situacoesPedido = { "Aguardando aceite": "aguardando", "Cancelada": "cancelada" };
 const navegacaoDoador = [["/area-doador", "Estoque", Package], ["/solicitacoes", "Solicitações", ClipboardList]];
 
 function Escolha({ id, valor, aoAlterar, opcoes, textoIndicativo, desabilitado = false, posicao }) {
@@ -163,7 +166,7 @@ function MateriaisPedido({ pedido }) {
       <Dialog.Content className="order-dialog">
         <div className="order-dialog-heading">
           <Dialog.Title>Materiais do pedido #{pedido.id}</Dialog.Title>
-          <Dialog.Description>Solicitado por {pedido.person}.</Dialog.Description>
+          <Dialog.Description>{pedido.person ? `Solicitado por ${pedido.person}.` : "Materiais que você solicitou."}</Dialog.Description>
         </div>
         <ul className="order-dialog-items" aria-label="Materiais solicitados">
           {pedido.items.map(({ name: nome, quantity: quantidade }, indice) => <li key={indice}><strong>{nome}</strong><span>{quantidade} un.</span></li>)}
@@ -344,6 +347,43 @@ function Solicitacoes({ pedidos, enviarAoServidor, recarregar }) {
             </td>
           </tr>)}
           {!pedidos.length && <tr><td className="orders-empty" colSpan={6}>Nenhuma solicitação disponível para aceite.</td></tr>}
+        </tbody>
+      </table></div>
+    </Cartao>
+  </>;
+}
+
+function MinhasSolicitacoes({ pedidos, enviarAoServidor, recarregar }) {
+  const [aviso, definirAviso] = useState("");
+  async function excluir(id) {
+    await enviarAoServidor("solicitacoes/excluir", { id });
+    definirAviso(`Pedido #${id} excluído.`);
+    recarregar();
+  }
+  return <>
+    <CabecalhoPagina titulo="Minhas solicitações" descricao="Acompanhe a situação dos seus pedidos." arte={[coracoes, logo, lanterna]} />
+    {aviso && <p className="notice action-notice" role="status"><CheckCircle2 size={20} /> {aviso}</p>}
+    <Cartao className="surface orders-panel">
+      <div className="panel-heading"><h2>Meus pedidos</h2><span className="panel-count">{pedidos.length} {pedidos.length === 1 ? "pedido" : "pedidos"}</span></div>
+      <div className="table-wrap"><table role="table" aria-label="Minhas solicitações">
+        <thead role="rowgroup"><tr role="row">{["Pedido", "Materiais", "Situação", "Data", "Hora", "Ação"].map(coluna => <th key={coluna} scope="col" role="columnheader">{coluna}</th>)}</tr></thead>
+        <tbody role="rowgroup">{pedidos.map(pedido => <tr key={pedido.id} role="row">
+            <th scope="row" role="rowheader"><span className="order-mobile-label" aria-hidden="true">Pedido </span>#{pedido.id}</th>
+            <td role="cell"><MateriaisPedido pedido={{ id: pedido.id, items: pedido.itens.map(({ material, quantidade }) => ({ name: material, quantity: quantidade })) }} /></td>
+            <td role="cell"><span className="order-mobile-label" aria-hidden="true">Situação</span>
+              <span className="order-status" data-situacao={situacoesPedido[pedido.status] || "reservada"}>{pedido.status}</span>
+            </td>
+            <td role="cell"><span className="order-mobile-label" aria-hidden="true">Data</span><DataHoraPedido valor={pedido.createdAt} formatador={formatoDataPedido} /></td>
+            <td role="cell"><span className="order-mobile-label" aria-hidden="true">Hora</span><DataHoraPedido valor={pedido.createdAt} formatador={formatoHoraPedido} /></td>
+            <td role="cell">
+              {pedido.podeExcluir
+                ? <ConfirmarRemocao rotulo={"Excluir pedido " + pedido.id} acao="Excluir" titulo={`Excluir pedido #${pedido.id}`}
+                  descricao="O pedido sairá da lista de solicitações dos doadores. Esta ação não pode ser desfeita."
+                  textoConfirmar="Excluir pedido" confirmar={() => excluir(pedido.id)} />
+                : <span className="order-locked" title="Só é possível excluir pedidos aguardando aceite e sem nenhum aceite de doador.">Exclusão indisponível</span>}
+            </td>
+          </tr>)}
+          {!pedidos.length && <tr><td className="orders-empty" colSpan={6}>Você ainda não fez nenhuma solicitação.</td></tr>}
         </tbody>
       </table></div>
     </Cartao>
@@ -709,7 +749,9 @@ function Aplicacao() {
   const paginaAtiva = usuario
     ? (navegacao.some(([caminho]) => caminho === pagina) ? pagina : paginaInicial)
     : pagina === "/cadastro" ? pagina : "/entrar";
-  const recurso = usuario && ({ "/area-doador": "estoque", "/solicitacoes": "solicitacoes" }[paginaAtiva] || "catalogo");
+  const recurso = usuario && ({
+    "/area-doador": "estoque", "/solicitacoes": "solicitacoes", "/minhas-solicitacoes": "minhas-solicitacoes",
+  }[paginaAtiva] || "catalogo");
   const dadosAtuais = dados?.recurso === recurso ? dados.items : null;
   const carrinho = rascunho.items;
   const totalCarrinho = carrinho.reduce((soma, item) => soma + item.quantity, 0);
@@ -912,10 +954,12 @@ function Aplicacao() {
                 {paginaAtiva === "/area-doador" && <>
                   <CabecalhoPagina titulo="Meu estoque de materiais" arte={lanterna} />
                   <Suspense fallback={<p className="loading-state" role="status">Carregando…</p>}>
-                    <Estoque itens={dadosAtuais} />
+                    <Estoque itens={dadosAtuais} enviarAoServidor={enviarAoServidor} recarregar={recarregar} />
                   </Suspense>
                 </>}
                 {paginaAtiva === "/solicitacoes" && <Solicitacoes pedidos={dadosAtuais}
+                  enviarAoServidor={enviarAoServidor} recarregar={recarregar} />}
+                {paginaAtiva === "/minhas-solicitacoes" && <MinhasSolicitacoes pedidos={dadosAtuais}
                   enviarAoServidor={enviarAoServidor} recarregar={recarregar} />}
               </>}
               {!usuario && <TelaAcesso cadastro={paginaAtiva === "/cadastro"} navegar={navegar} entrar={entrar} cadastrar={cadastrar} contaCriada={contaCriada} avisoAcesso={avisoAcesso} />}

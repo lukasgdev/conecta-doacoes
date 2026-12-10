@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarDays, Check, ListFilter, Minus } from "lucide-react";
+import { CalendarDays, Check, CheckCircle2, ListFilter, Minus } from "lucide-react";
 import { Checkbox, Popover } from "radix-ui";
 import { Day, DayPicker, useDayPicker } from "react-day-picker";
 import { ptBR } from "react-day-picker/locale";
@@ -7,6 +7,7 @@ import "react-day-picker/style.css";
 import { Botao } from "./components/ui/button";
 import { Cartao } from "./components/ui/card";
 import { Entrada } from "./components/ui/input";
+import ConfirmarRemocao from "./confirmacao";
 
 const fusoHorario = "America/Fortaleza";
 const formatoData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: fusoHorario });
@@ -118,7 +119,8 @@ function FiltroData({ periodo, aoAlterar, mesInicial }) {
   </>;
 }
 
-export default function Estoque({ itens }) {
+export default function Estoque({ itens, enviarAoServidor, recarregar }) {
+  const [aviso, definirAviso] = useState("");
   const [filtros, definirFiltros] = useState({ name: [], quantity: [], time: [] });
   const [periodo, definirPeriodo] = useState();
   const linhas = itens.map(item => {
@@ -134,7 +136,15 @@ export default function Estoque({ itens }) {
   const dataMaisRecente = linhas.map(linha => linha.date).sort().at(-1);
   const mesInicial = dataMaisRecente ? new Date(dataMaisRecente + "T12:00:00") : undefined;
 
-  return <Cartao className="surface stock-panel">
+  async function remover(nome) {
+    await enviarAoServidor("estoque/remover", { material: nome });
+    definirAviso(`${nome}: material removido do estoque.`);
+    recarregar();
+  }
+
+  return <>
+  {aviso && <p className="notice action-notice" role="status"><CheckCircle2 size={20} /> {aviso}</p>}
+  <Cartao className="surface stock-panel">
     <div className="table-wrap"><table>
       <caption className="sr-only">Estoque de materiais. Data e hora da última atualização no horário de Fortaleza.</caption>
       <thead><tr>{colunas.map(([chave, rotulo]) => <th scope="col" key={chave}>
@@ -144,12 +154,18 @@ export default function Estoque({ itens }) {
           <FiltroValores rotulo={rotulo} opcoes={[...new Set(linhas.map(linha => linha[chave]))].sort((primeiro, segundo) => String(primeiro).localeCompare(String(segundo), "pt-BR", { numeric: true }))}
             selecionados={filtros[chave]} aoAlterar={selecao => definirFiltros(atual => ({ ...atual, [chave]: selecao }))} />
         </PainelFiltro>}
-      </th>)}</tr></thead>
+      </th>)}<th scope="col" className="stock-action">Ação</th></tr></thead>
       <tbody>{linhasFiltradas.length ? linhasFiltradas.map(({ name: nome, quantity: quantidade, updatedAt: atualizadoEm, instante, time: hora }) => <tr key={nome}>
         <td><strong>{nome}</strong></td><td>{quantidade} un.</td>
         <td>{instante ? <time dateTime={atualizadoEm}>{formatoData.format(instante)}</time> : "—"}</td>
         <td>{instante ? <time dateTime={atualizadoEm}>{hora}</time> : hora}</td>
-      </tr>) : <tr><td colSpan={4}>{linhas.length ? "Nenhum material corresponde aos filtros." : "Nenhum material no estoque."}</td></tr>}</tbody>
+        <td className="stock-action">
+          <ConfirmarRemocao rotulo={`Remover ${nome.toLowerCase()} do estoque`} acao="Remover" titulo={`Remover ${nome.toLowerCase()}`}
+            descricao={`As ${quantidade} un. de ${nome.toLowerCase()} sairão do seu estoque.`}
+            textoConfirmar="Remover material" confirmar={() => remover(nome)} />
+        </td>
+      </tr>) : <tr><td colSpan={5}>{linhas.length ? "Nenhum material corresponde aos filtros." : "Nenhum material no estoque."}</td></tr>}</tbody>
     </table></div>
-  </Cartao>;
+  </Cartao>
+  </>;
 }

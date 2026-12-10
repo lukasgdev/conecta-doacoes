@@ -146,7 +146,7 @@ final class ContaWeb {
             case "/solicitacao" -> sessao != null && sessao.tipo() == TipoConta.BENEFICIARIO ? "/carrinho" : entrada;
             case "/entrar", "/cadastro" -> sessao == null ? caminho : entrada;
             case "/area-doador", "/solicitacoes" -> sessao != null && sessao.tipo() == TipoConta.DOADOR ? caminho : entrada;
-            case "/area-beneficiario", "/carrinho" -> sessao != null && sessao.tipo() == TipoConta.BENEFICIARIO ? caminho : entrada;
+            case "/area-beneficiario", "/carrinho", "/minhas-solicitacoes" -> sessao != null && sessao.tipo() == TipoConta.BENEFICIARIO ? caminho : entrada;
             default -> null;
         };
         if (destino == null) return false;
@@ -235,7 +235,7 @@ final class ContaWeb {
                 itens.add(Map.of("material", item.material(), "quantidade", item.quantidade()));
             }
             lista.add(Map.of("id", pedido.id(), "status", pedido.status(), "podeExcluir", pedido.podeExcluir(),
-                    "itens", itens));
+                    "createdAt", pedido.criadoEm(), "itens", itens));
         }
         return lista;
     }

@@ -57,6 +57,7 @@ public class PainelDoacoesDAOTeste {
         assertEquals(id, pedidos.get(0).id());
         assertEquals(2, pedidos.get(0).itens().size());
         assertEquals("Aguardando aceite", pedidos.get(0).status());
+        assertFalse(pedidos.get(0).criadoEm().isBlank());
     }
 
     @Test

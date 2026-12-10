@@ -205,8 +205,8 @@ th { background: #eff1e7; font-size: .875rem; }
   .shell { display: block; }
   .sidebar { position: static; height: auto; padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--line); }
   .brand { width: max-content; }
-  .sidebar nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 4px; gap: 3px; }
-  .nav-link[data-slot="button"] { width: 100%; justify-content: center; padding-inline: 2px; gap: 4px; font-size: .82rem; white-space: nowrap; }
+  .sidebar nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-top: 4px; gap: 3px; }
+  .nav-link[data-slot="button"] { width: 100%; justify-content: center; padding-inline: 2px; gap: 4px; font-size: .82rem; white-space: normal; text-align: center; line-height: 1.15; }
   .sidebar-bottom { display: none; }
   .mobile-signout[data-slot="button"] { display: inline-flex; }
   .sidebar nav svg { width: 14px; height: 14px; }
@@ -420,3 +420,13 @@ th { background: #eff1e7; font-size: .875rem; }
   .order-mobile-label { display: block; color: var(--muted); font-size: .8rem; }
   .orders-panel tbody th .order-mobile-label { display: inline; font-weight: inherit; color: inherit; font-size: inherit; }
 }
+
+.order-remove[data-slot="button"] { color: var(--rust); border-color: #ecd3c0; background: #fbf1e8; }
+.order-remove[data-slot="button"]:hover { color: #783810; background: #f7e7d8; }
+.order-remove-confirm[data-slot="button"] { background: var(--rust); color: #fffefa; }
+.order-remove-confirm[data-slot="button"]:hover { background: #783810; }
+.order-status { display: inline-block; padding: 6px 9px; border-radius: 6px; background: #e7eddf; color: var(--forest); font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.order-status[data-situacao="aguardando"] { background: #f4e1c9; color: #79461d; }
+.order-status[data-situacao="cancelada"] { background: #eff1e7; color: var(--muted); }
+.order-locked { color: var(--muted); font-size: .85rem; }
+.stock-panel .stock-action { text-align: right; width: 1%; white-space: nowrap; }
