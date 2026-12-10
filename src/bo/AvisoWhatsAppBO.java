@@ -19,7 +19,7 @@ import javax.crypto.spec.SecretKeySpec;
 public final class AvisoWhatsAppBO {
     public enum EstadoCodigo { SEM_CODIGO, PENDENTE, EM_ENVIO, ENVIADO, INDISPONIVEL, FALHOU, INCERTO }
     public enum ResultadoEnvio { ENVIADO, DESCONECTADO, INVALIDO, CANCELADO, INCERTO }
-    public enum TipoEnvio { CODIGO, ACEITE }
+    public enum TipoEnvio { CODIGO, ACEITE, DECISAO }
 
     public record Preferencia(String telefone, boolean ativa, boolean conectado, EstadoCodigo codigo) {}
     public record Envio(String chave, TipoEnvio tipo, String destino, String texto) {}
@@ -115,7 +115,7 @@ public final class AvisoWhatsAppBO {
             }
         }
         String chave = UUID.randomUUID().toString();
-        return dao.reservar(chave, agora()).map(aviso -> {
+        Optional<Envio> aceite = dao.reservar(chave, agora()).map(aviso -> {
             String itens = aviso.itens().stream().map(item -> "- " + item.material() + ": " + item.quantidade() + " un.")
                     .collect(Collectors.joining("\n"));
             String situacao = aviso.completo() ? "Todos os materiais do pedido já estão reservados."
@@ -124,10 +124,33 @@ public final class AvisoWhatsAppBO {
                     + itens + "\n" + situacao + " Você pode acompanhar o pedido no site do ConectaDoações.";
             return new Envio(chave, TipoEnvio.ACEITE, aviso.destino(), texto);
         });
+        if (aceite.isPresent()) return aceite;
+        return dao.reservarDecisao(chave, agora()).map(aviso -> new Envio(chave, TipoEnvio.DECISAO, aviso.destino(),
+                textoDecisao(aviso)));
+    }
+
+    private static String textoDecisao(AvisoWhatsAppDAO.AvisoDecisao aviso) {
+        String itens = aviso.itens().stream().map(item -> "- " + item.material() + ": " + item.quantidade() + " un.")
+                .collect(Collectors.joining("\n"));
+        String doacao = "doação #" + aviso.aceite() + " da sua solicitação #" + aviso.pedido();
+        String cabecalho = switch (aviso.evento()) {
+            case "DOADOR_ENTREGOU" -> "Olá! " + aviso.doador() + " confirmou a entrega da " + doacao + ":";
+            case "DOADOR_CANCELOU" -> "Olá! " + aviso.doador() + " pediu o cancelamento da " + doacao + ":";
+            case "ENTREGUE" -> "Entrega concluída! Você e " + aviso.doador() + " confirmaram a entrega da " + doacao + ":";
+            default -> "Doação cancelada. Você e " + aviso.doador() + " confirmaram o cancelamento da " + doacao + ":";
+        };
+        String rodape = switch (aviso.evento()) {
+            case "DOADOR_ENTREGOU" -> "Se você recebeu os materiais, confirme o recebimento em Minhas solicitações no site.";
+            case "DOADOR_CANCELOU" -> "Se concordar, confirme o cancelamento em Minhas solicitações no site.";
+            case "ENTREGUE" -> "Obrigado por usar o ConectaDoações!";
+            default -> "Os materiais voltaram a ficar disponíveis no seu pedido para outros doadores.";
+        };
+        return cabecalho + "\n" + itens + "\n" + rodape;
     }
 
     public synchronized boolean podeEnviar(String chave, TipoEnvio tipo) throws IOException {
         if (tipo == TipoEnvio.ACEITE) return dao.podeEnviar(chave);
+        if (tipo == TipoEnvio.DECISAO) return dao.podeEnviarDecisao(chave);
         for (var entrada : codigos.entrySet()) {
             Codigo codigo = entrada.getValue();
             if (codigo.chave.equals(chave) && codigo.estado == EstadoCodigo.EM_ENVIO && codigo.expira > agora()) {
@@ -152,12 +175,14 @@ public final class AvisoWhatsAppBO {
                 }
             }
         } else {
-            dao.concluir(chave, switch (resultado) {
+            String estado = switch (resultado) {
                 case ENVIADO -> "ENVIADO";
                 case DESCONECTADO -> "PENDENTE";
                 case INVALIDO, CANCELADO -> "CANCELADO";
                 case INCERTO -> "INCERTO";
-            });
+            };
+            if (tipo == TipoEnvio.ACEITE) dao.concluir(chave, estado);
+            else dao.concluirDecisao(chave, estado);
         }
     }
 

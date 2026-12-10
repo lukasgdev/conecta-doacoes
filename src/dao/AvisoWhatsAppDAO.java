@@ -9,12 +9,20 @@ import java.util.Optional;
 public final class AvisoWhatsAppDAO {
     public record Preferencia(String telefone, boolean ativa) {}
     public record Aviso(long pedido, String destino, boolean completo, List<ItemSolicitacao> itens) {}
+    public record AvisoDecisao(long aceite, long pedido, String destino, String evento, String doador,
+                               List<ItemSolicitacao> itens) {}
 
     private static final String DESTINO_VALIDO = """
             JOIN contas c ON c.id = f.conta_id
             JOIN preferencias_avisos p ON p.conta_id = c.id AND p.ativo = 1
                 AND p.revisao = f.revisao AND p.telefone = c.telefone
             JOIN aceites a ON a.id = f.aceite_id AND a.status <> 'CANCELADO'
+            """;
+    private static final String DESTINO_DECISAO = """
+            JOIN contas c ON c.id = f.conta_id
+            JOIN preferencias_avisos p ON p.conta_id = c.id AND p.ativo = 1
+                AND p.revisao = f.revisao AND p.telefone = c.telefone
+            JOIN aceites a ON a.id = f.aceite_id
             """;
     private final AdaptadorSqlite sqlite;
 
@@ -101,6 +109,47 @@ public final class AvisoWhatsAppDAO {
     public void concluir(String envio, String estado) throws IOException {
         sqlite.executar("""
                 UPDATE avisos_aceite SET estado = %s, envio = NULL, iniciado_em = NULL
+                WHERE envio = %s AND estado = 'EM_ENVIO';
+                """.formatted(texto(estado), texto(envio)));
+    }
+
+    public Optional<AvisoDecisao> reservarDecisao(String envio, long agora) throws IOException {
+        String resultado = sqlite.executar("""
+                BEGIN IMMEDIATE;
+                UPDATE avisos_decisao SET estado = 'INCERTO'
+                WHERE estado = 'EM_ENVIO' AND iniciado_em <= %d;
+                UPDATE avisos_decisao SET estado = 'CANCELADO'
+                WHERE estado = 'PENDENTE' AND NOT EXISTS (
+                    SELECT 1 FROM avisos_decisao f %s WHERE f.id = avisos_decisao.id
+                );
+                UPDATE avisos_decisao SET estado = 'EM_ENVIO', envio = %s, iniciado_em = %d
+                WHERE id = (SELECT MIN(id) FROM avisos_decisao WHERE estado = 'PENDENTE');
+                SELECT a.id, a.solicitacao_id, hex(p.destino), f.evento, hex(d.nome_completo),
+                       hex(i.material), i.quantidade
+                FROM avisos_decisao f %s
+                JOIN contas d ON d.id = a.doador_id
+                JOIN itens_aceite i ON i.aceite_id = a.id
+                WHERE f.envio = %s AND f.estado = 'EM_ENVIO' ORDER BY i.material;
+                COMMIT;
+                """.formatted(agora - 120, DESTINO_DECISAO, texto(envio), agora, DESTINO_DECISAO, texto(envio)));
+        if (resultado.isEmpty()) return Optional.empty();
+        var linhas = resultado.lines().map(linha -> linha.split("[|]", -1)).toList();
+        String[] primeira = linhas.get(0);
+        return Optional.of(new AvisoDecisao(Long.parseLong(primeira[0]), Long.parseLong(primeira[1]),
+                AdaptadorSqlite.decodificarTexto(primeira[2]), primeira[3],
+                AdaptadorSqlite.decodificarTexto(primeira[4]), linhas.stream().map(campos -> new ItemSolicitacao(
+                        AdaptadorSqlite.decodificarTexto(campos[5]), Integer.parseInt(campos[6]))).toList()));
+    }
+
+    public boolean podeEnviarDecisao(String envio) throws IOException {
+        return "1".equals(sqlite.executar("""
+                SELECT EXISTS (SELECT 1 FROM avisos_decisao f %s WHERE f.envio = %s AND f.estado = 'EM_ENVIO');
+                """.formatted(DESTINO_DECISAO, texto(envio))));
+    }
+
+    public void concluirDecisao(String envio, String estado) throws IOException {
+        sqlite.executar("""
+                UPDATE avisos_decisao SET estado = %s, envio = NULL, iniciado_em = NULL
                 WHERE envio = %s AND estado = 'EM_ENVIO';
                 """.formatted(texto(estado), texto(envio)));
     }

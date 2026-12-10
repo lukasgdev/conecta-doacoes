@@ -443,3 +443,6 @@ th { background: #eff1e7; font-size: .875rem; }
 .donation-state { font-weight: 600; }
 .donation-actions { justify-content: flex-start; }
 .order-status[data-situacao="entregue"] { background: #dbe9d3; color: var(--forest); }
+.accept-contact { align-items: flex-start; }
+.accept-contact > div { display: grid; gap: 6px; }
+.accept-contact p { margin: 0; }

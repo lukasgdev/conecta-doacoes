@@ -140,6 +140,20 @@ public final class BancoLocal {
                 );
                 CREATE INDEX IF NOT EXISTS avisos_aceite_estado ON avisos_aceite (estado, aceite_id);
 
+                CREATE TABLE IF NOT EXISTS avisos_decisao (
+                    id INTEGER PRIMARY KEY,
+                    aceite_id INTEGER NOT NULL REFERENCES aceites(id) ON DELETE CASCADE,
+                    conta_id INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+                    revisao TEXT NOT NULL,
+                    evento TEXT NOT NULL
+                        CHECK (evento IN ('DOADOR_ENTREGOU', 'DOADOR_CANCELOU', 'ENTREGUE', 'CANCELADO')),
+                    estado TEXT NOT NULL DEFAULT 'PENDENTE'
+                        CHECK (estado IN ('PENDENTE', 'EM_ENVIO', 'ENVIADO', 'CANCELADO', 'INCERTO')),
+                    envio TEXT,
+                    iniciado_em INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS avisos_decisao_estado ON avisos_decisao (estado, id);
+
                 CREATE TABLE IF NOT EXISTS pedidos_codigo_avisos (
                     conta_id INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
                     telefone TEXT NOT NULL,

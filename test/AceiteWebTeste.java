@@ -104,6 +104,9 @@ public final class AceiteWebTeste {
             exige(doador.get(detalhe, 200).contains("\"permiteAceiteTotal\":true"), "Aceite total disponível");
             exige(doador.post(ACEITE, aceitarTotal, 200).contains("\"situacao\":\"CONFIRMADO\""), "Aceite total");
             exige(doador.get(PEDIDOS, 200).equals("[]"), "Pedido reservado sai da lista");
+            String repetido = doador.post(ACEITE, aceitarTotal, 200);
+            exige(repetido.contains("\"telefone\":\"+5582999990001\"") && repetido.contains("\"nome\":\"Ana Souza\""),
+                    "Resposta do aceite traz o contato do solicitante");
             exige(dao.buscarEstadoSolicitacao(total).orElseThrow().status() == StatusSolicitacao.ATENDIDA,
                     "Estado do pedido totalmente reservado");
             var primeiroAviso = avisos.proximo().orElseThrow();
@@ -185,6 +188,16 @@ public final class AceiteWebTeste {
             exige(!beneficiaria.get(MINHAS, 200).contains("\"id\":" + livre), "Pedido excluído sai da lista");
             beneficiaria.post(EXCLUIR, "id=" + livre, 400);
 
+            // Reativa os avisos da beneficiária para conferir as mensagens de entrega e cancelamento.
+            relogio.avancar(60);
+            exige(avisos.proximo().isEmpty(), "Fila vazia antes de reativar os avisos");
+            beneficiaria.post(AVISOS, "acao=solicitar", 200);
+            var envioCodigo = avisos.proximo().orElseThrow();
+            avisos.concluir(envioCodigo.chave(), envioCodigo.tipo(), AvisoWhatsAppBO.ResultadoEnvio.ENVIADO);
+            var novoCodigo = Pattern.compile("é ([0-9]{6})").matcher(envioCodigo.texto());
+            exige(novoCodigo.find(), "Código para reativar os avisos");
+            beneficiaria.post(AVISOS, "acao=confirmar&codigo=" + novoCodigo.group(1), 200);
+
             // Acompanhamento das doações e confirmação de entrega pelos dois lados.
             visitante.get(DOACOES, 401);
             beneficiaria.get(DOACOES, 403);
@@ -199,7 +212,11 @@ public final class AceiteWebTeste {
             visitante.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 403);
             doador.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 200);
             exige(doador.get(DOACOES, 200).contains("\"status\":\"RESERVADO\""), "Uma confirmação só não conclui a entrega");
+            exigeAviso(avisos, "confirmou a entrega da doação #" + aceiteTotal, "confirme o recebimento");
+            doador.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 200);
+            exige(avisos.proximo().isEmpty(), "Repetir a mesma resposta não gera outro aviso");
             beneficiaria.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 200);
+            exigeAviso(avisos, "Entrega concluída", "Caderno: 3 un.");
             exige(dao.buscarEstadoSolicitacao(total).orElseThrow().status() == StatusSolicitacao.ENTREGUE,
                     "Pedido entregue quando os dois confirmam");
             exige(doador.get(DOACOES, 200).contains("\"status\":\"ENTREGUE\""), "Doação aparece como entregue");
@@ -216,9 +233,12 @@ public final class AceiteWebTeste {
             exige(doador.post(ACEITE, tentativa(devolucao, "TOTAL"), 200).contains("\"situacao\":\"CONFIRMADO\""),
                     "Aceite para testar o cancelamento");
             long aceiteCancelado = dao.listarPorSolicitacao(devolucao).get(0).id();
+            exigeAviso(avisos, "reservou materiais da sua solicitação #" + devolucao, "Caderno: 2 un.");
             doador.post(DECISAO, "id=" + aceiteCancelado + "&decisao=CANCELADO", 200);
             exige(!doador.get("/api/estoque", 200).equals(antes), "Um pedido de cancelamento ainda não devolve o estoque");
+            exigeAviso(avisos, "pediu o cancelamento", "confirme o cancelamento");
             beneficiaria.post(DECISAO, "id=" + aceiteCancelado + "&decisao=CANCELADO", 200);
+            exigeAviso(avisos, "Doação cancelada", "voltaram a ficar disponíveis");
             exige(quantidadeCaderno(doador.get("/api/estoque", 200)) == quantidadeCaderno(antes),
                     "Cancelamento devolve as unidades ao estoque do doador");
             exige(dao.buscarEstadoSolicitacao(devolucao).orElseThrow().status() == StatusSolicitacao.ABERTA,
@@ -292,6 +312,16 @@ public final class AceiteWebTeste {
 
     private static String tentativa(long pedido, String tipo) {
         return "id=" + pedido + "&tipo=" + tipo + "&tentativa=" + UUID.randomUUID();
+    }
+
+    private static void exigeAviso(AvisoWhatsAppBO avisos, String... trechos) throws Exception {
+        var aviso = avisos.proximo().orElseThrow(() -> new AssertionError("Aviso esperado: " + trechos[0]));
+        for (String trecho : trechos) {
+            exige(aviso.texto().contains(trecho), "Aviso deveria conter \"" + trecho + "\": " + aviso.texto());
+        }
+        exige(aviso.destino().equals("5582999990001@c.us"), "Aviso vai para o número da beneficiária");
+        exige(avisos.podeEnviar(aviso.chave(), aviso.tipo()), "Aviso liberado para envio");
+        avisos.concluir(aviso.chave(), aviso.tipo(), AvisoWhatsAppBO.ResultadoEnvio.ENVIADO);
     }
 
     private static int quantidadeCaderno(String estoque) {

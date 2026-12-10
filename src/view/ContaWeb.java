@@ -413,8 +413,16 @@ final class ContaWeb {
                 }
             }
         }
+        Map<String, Object> contato = Map.of();
+        if (resultado.situacao() == AceiteVO.SituacaoResultado.CONFIRMADO) {
+            for (AceiteVO.Acompanhamento item : aceites.acompanharDoacoes(sessao.contaId())) {
+                if (item.aceite().id() != resultado.aceiteId()) continue;
+                contato = Map.of("nome", item.contraparte().nome(), "telefone", item.contraparte().telefone(),
+                        "email", item.contraparte().email());
+            }
+        }
         return Map.of("situacao", resultado.situacao().name(), "aceiteId", resultado.aceiteId(),
-                "mensagem", resultado.mensagem(), "itensFaltantes", resultado.itensFaltantes().stream()
+                "mensagem", resultado.mensagem(), "contato", contato, "itensFaltantes", resultado.itensFaltantes().stream()
                         .map(item -> Map.of("material", item.material(), "solicitado", item.solicitado(),
                                 "disponivelNoEstoque", item.disponivelNoEstoque())).toList());
     }

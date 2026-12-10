@@ -262,10 +262,10 @@ public final class AceiteDAO {
     ) throws IOException {
         String coluna = ehDoador ? "confirmacao_doador" : "confirmacao_beneficiario";
         String filtroAlvo = ehDoador
-                ? "SELECT id, solicitacao_id FROM aceites WHERE id = %d AND doador_id = %d AND status = 'RESERVADO'"
+                ? "SELECT id, solicitacao_id, confirmacao_doador FROM aceites WHERE id = %d AND doador_id = %d AND status = 'RESERVADO'"
                   .formatted(aceiteId, contaId)
                 : """
-                  SELECT a.id, a.solicitacao_id
+                  SELECT a.id, a.solicitacao_id, a.confirmacao_beneficiario
                   FROM aceites a
                   JOIN solicitacoes s ON s.id = a.solicitacao_id
                   WHERE a.id = %d AND s.beneficiario_id = %d AND a.status = 'RESERVADO'
@@ -273,8 +273,8 @@ public final class AceiteDAO {
 
         String sql = """
                 BEGIN IMMEDIATE;
-                CREATE TEMP TABLE alvo (aceite_id INTEGER PRIMARY KEY, solicitacao_id INTEGER NOT NULL);
-                INSERT INTO alvo (aceite_id, solicitacao_id) %s;
+                CREATE TEMP TABLE alvo (aceite_id INTEGER PRIMARY KEY, solicitacao_id INTEGER NOT NULL, anterior TEXT NOT NULL);
+                INSERT INTO alvo (aceite_id, solicitacao_id, anterior) %s;
 
                 UPDATE aceites
                 SET %s = '%s'
@@ -333,11 +333,35 @@ public final class AceiteDAO {
                 END
                 WHERE id IN (SELECT solicitacao_id FROM alvo);
 
+                %s
+
                 SELECT COUNT(*) FROM alvo;
                 COMMIT;
-                """.formatted(filtroAlvo, coluna, decisao.name());
+                """.formatted(filtroAlvo, coluna, decisao.name(), avisarBeneficiario(ehDoador, decisao));
 
         return "1".equals(sqlite.executar(sql).trim());
+    }
+
+    /**
+     * Enfileira o aviso pelo WhatsApp ao beneficiário (se os avisos estiverem ativos) quando o doador muda a
+     * resposta dele ou quando a doação termina, entregue ou cancelada. Repetir a mesma resposta não gera aviso.
+     */
+    private static String avisarBeneficiario(boolean ehDoador, ConfirmacaoAceite decisao) {
+        return """
+                INSERT INTO avisos_decisao (aceite_id, conta_id, revisao, evento)
+                SELECT a.id, c.id, p.revisao, CASE
+                    WHEN a.status = 'ENTREGUE' THEN 'ENTREGUE'
+                    WHEN a.status = 'CANCELADO' THEN 'CANCELADO'
+                    WHEN '%1$s' = 'ENTREGUE' THEN 'DOADOR_ENTREGOU'
+                    ELSE 'DOADOR_CANCELOU'
+                END
+                FROM alvo t
+                JOIN aceites a ON a.id = t.aceite_id
+                JOIN solicitacoes s ON s.id = a.solicitacao_id
+                JOIN contas c ON c.id = s.beneficiario_id
+                JOIN preferencias_avisos p ON p.conta_id = c.id AND p.telefone = c.telefone AND p.ativo = 1
+                WHERE t.anterior <> '%1$s' AND (a.status <> 'RESERVADO' OR %2$d = 1);
+                """.formatted(decisao.name(), ehDoador ? 1 : 0);
     }
 
     public boolean cancelarSolicitacaoAberta(long solicitacaoId, long beneficiarioId) throws IOException {

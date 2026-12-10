@@ -330,9 +330,15 @@ function Solicitacoes({ pedidos, enviarAoServidor, recarregar }) {
   }
   return <>
     <CabecalhoPagina titulo="Solicitações" descricao="Veja quais materiais ainda precisam de doação." arte={[coracoes, logo, lanterna]} />
-    {resultado && <p className={"notice action-notice" + (confirmado ? "" : " notice-error")} role={confirmado ? "status" : "alert"}>
-      {confirmado ? "Aceite confirmado. Os materiais foram reservados; acompanhe a entrega em Minhas doações." : resultado.mensagem}
-    </p>}
+    {resultado && !confirmado && <p className="notice notice-error action-notice" role="alert">{resultado.mensagem}</p>}
+    {confirmado && <div className="notice action-notice accept-contact" role="status">
+      <CheckCircle2 size={20} aria-hidden="true" />
+      <div>
+        <p><strong>Aceite confirmado.</strong> Os materiais foram reservados. Entre em contato para combinar a entrega:</p>
+        <ContatoPessoa contato={resultado.contato} rotulo="Solicitante" />
+        <p className="donation-meta">Você também encontra esse contato em Minhas doações.</p>
+      </div>
+    </div>}
     <Cartao className="surface orders-panel">
       <div className="panel-heading"><h2>Solicitações dos beneficiários</h2><span className="panel-count">{pedidos.length} {pedidos.length === 1 ? "solicitação" : "solicitações"}</span></div>
       <div className="table-wrap"><table role="table" aria-label="Solicitações dos beneficiários">
@@ -429,6 +435,16 @@ function formatarTelefoneExibicao(telefone) {
   return `(${local.slice(0, 2)}) ${local.slice(2, prefixo)}-${local.slice(prefixo)}`;
 }
 
+function ContatoPessoa({ contato, rotulo }) {
+  if (!contato?.nome) return null;
+  return <div className="donation-contact">
+    <span><UserRound size={16} aria-hidden="true" /> {rotulo}: <strong>{contato.nome}</strong></span>
+    {contato.telefone && <a href={"https://wa.me/" + contato.telefone.replace(/\D/g, "")} target="_blank" rel="noreferrer">
+      <Phone size={16} aria-hidden="true" /> {formatarTelefoneExibicao(contato.telefone)}</a>}
+    {contato.email && <a href={"mailto:" + contato.email}><Mail size={16} aria-hidden="true" /> {contato.email}</a>}
+  </div>;
+}
+
 function ListaAceites({ titulo, aceites, doador, vazio, enviarAoServidor, recarregar }) {
   const [aviso, definirAviso] = useState("");
   async function decidir(aceite, decisao) {
@@ -456,12 +472,7 @@ function ListaAceites({ titulo, aceites, doador, vazio, enviarAoServidor, recarr
           <DataHoraPedido valor={aceite.createdAt} formatador={formatoHoraPedido} />
         </p>
         <p>{aceite.itens.map(item => `${item.material}: ${item.quantidade} un.`).join(" · ")}</p>
-        <div className="donation-contact">
-          <span><UserRound size={16} aria-hidden="true" /> {doador ? "Beneficiário" : "Doador"}: <strong>{contato.nome}</strong></span>
-          {contato.telefone && <a href={"https://wa.me/" + contato.telefone.replace(/\D/g, "")} target="_blank" rel="noreferrer">
-            <Phone size={16} aria-hidden="true" /> {formatarTelefoneExibicao(contato.telefone)}</a>}
-          {contato.email && <a href={"mailto:" + contato.email}><Mail size={16} aria-hidden="true" /> {contato.email}</a>}
-        </div>
+        <ContatoPessoa contato={contato} rotulo={doador ? "Beneficiário" : "Doador"} />
         <p className="donation-state">{situacaoAceite(aceite, doador)}</p>
         {emAndamento && <div className="accept-order-actions donation-actions">
           {aceite.minhaDecisao !== "CANCELADO" && <ConfirmarRemocao rotulo={"Cancelar doação " + aceite.id} acao="Cancelar doação" icone={XCircle} textoVoltar="Voltar"
