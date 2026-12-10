@@ -1,5 +1,3 @@
-"use client"
-
 import * as React from "react"
 import { combinarClasses } from "../../utils.js"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"

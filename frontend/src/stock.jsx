@@ -118,7 +118,7 @@ function FiltroData({ periodo, aoAlterar, mesInicial }) {
   </>;
 }
 
-export function Estoque({ itens }) {
+export default function Estoque({ itens }) {
   const [filtros, definirFiltros] = useState({ name: [], quantity: [], time: [] });
   const [periodo, definirPeriodo] = useState();
   const linhas = itens.map(item => {

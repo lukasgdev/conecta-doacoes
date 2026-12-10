@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, domAnimation, LazyMotion, MotionConfig, m, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft, BookOpen, CheckCircle2, ClipboardList, HandHeart,
   ArrowRight, ShoppingBag, Eye, EyeOff, LockKeyhole, LogOut, Mail, MessageCircle, Minus, Package, Plus, Search, Trash2, UserRound,
@@ -14,9 +14,10 @@ import { Cartao } from "./components/ui/card";
 import { Entrada } from "./components/ui/input";
 import { Rotulo } from "./components/ui/label";
 import { Seletor, ConteudoSeletor, ItemSeletor, AcionadorSeletor, ValorSeletor } from "./components/ui/select";
-import { Estoque } from "./stock";
 import { consultarApi, mensagemDeErro } from "./api";
 import "./style.css";
+
+const Estoque = lazy(() => import("./stock"));
 
 const logo = import.meta.env.BASE_URL + "conecta.jpg";
 const coracoes = import.meta.env.BASE_URL + "aquarela-coracoes.jpg";
@@ -466,10 +467,10 @@ function FormularioConta({ cadastro, enviarConta, contaCriada, municipios, carre
           {falhaMunicipios ? <Botao type="button" variant="outline" onClick={carregarMunicipios}>Recarregar municípios</Botao> : <p role="status">Carregando municípios…</p>}
         </div>}
       </fieldset>}
-      <motion.div className="account-actions" key={etapa} initial={reduzirMovimento ? false : { opacity: .55, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2 }}>
+      <m.div className="account-actions" key={etapa} initial={reduzirMovimento ? false : { opacity: .55, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .2 }}>
         {cadastro && etapa > 0 && <Botao type="button" variant="outline" disabled={processando} onClick={() => { definirErros([]); definirEtapa(etapa - 1); }}><ArrowLeft size={17} /> Voltar</Botao>}
         <Botao type="submit" disabled={processando || (cadastro && ultimaEtapa && (!uf || !municipio))}>{processando ? "Aguarde…" : cadastro ? ultimaEtapa ? "Criar conta" : "Continuar" : "Entrar"} <ArrowRight size={18} /></Botao>
-      </motion.div>
+      </m.div>
     </form>
   </>;
 }
@@ -505,12 +506,12 @@ function TelaAcesso({ cadastro, navegar, entrar, cadastrar, contaCriada, avisoAc
           <Botao variant="ghost" aria-pressed={cadastro} onClick={() => navegar("/cadastro")}>Criar conta</Botao>
         </div>
         <div className="account-forms">
-          <motion.div data-active={!cadastro} inert={cadastro} animate={{ opacity: cadastro ? 0 : 1 }} transition={{ duration: .18 }}>
+          <m.div data-active={!cadastro} inert={cadastro} animate={{ opacity: cadastro ? 0 : 1 }} transition={{ duration: .18 }}>
             <FormularioConta enviarConta={entrar} contaCriada={contaCriada} avisoAcesso={avisoAcesso} />
-          </motion.div>
-          <motion.div data-active={cadastro} inert={!cadastro} animate={{ opacity: cadastro ? 1 : 0 }} transition={{ duration: .18 }}>
+          </m.div>
+          <m.div data-active={cadastro} inert={!cadastro} animate={{ opacity: cadastro ? 1 : 0 }} transition={{ duration: .18 }}>
             <FormularioConta key={String(contaCriada)} cadastro enviarConta={cadastrar} municipios={municipios} carregarMunicipios={carregarMunicipios} falhaMunicipios={falhaMunicipios} />
-          </motion.div>
+          </m.div>
         </div>
       </Cartao>
     </div>
@@ -870,7 +871,7 @@ function Aplicacao() {
     });
   }
 
-  return <MotionConfig reducedMotion="user">
+  return <LazyMotion features={domAnimation}><MotionConfig reducedMotion="user">
     <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <div className={usuario ? "shell" : "shell account-shell"}>
       {usuario && <aside className="sidebar">
@@ -900,7 +901,7 @@ function Aplicacao() {
             {erroInicializacao ? <><p role="alert">{erroInicializacao}</p><Botao onClick={iniciar}>Tentar novamente</Botao></> : <p role="status">Carregando…</p>}
           </div>}
           {tokenCsrf && <AnimatePresence mode="wait">
-            <motion.div key={usuario ? paginaAtiva : "acesso"} initial={reduzirMovimento ? false : { opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }} exit={reduzirMovimento ? undefined : { opacity: 0, y: -5 }} transition={{ duration: .21, ease: [0.22, 1, 0.36, 1] }}>
+            <m.div key={usuario ? paginaAtiva : "acesso"} initial={reduzirMovimento ? false : { opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }} exit={reduzirMovimento ? undefined : { opacity: 0, y: -5 }} transition={{ duration: .21, ease: [0.22, 1, 0.36, 1] }}>
               {usuario && erroRecurso && <div className="notice notice-error action-notice"><p role="alert">{erroRecurso}</p><Botao variant="outline" size="sm" onClick={recarregar}>Tentar novamente</Botao></div>}
               {usuario && !dadosAtuais && !erroRecurso && <p className="loading-state" role="status">Carregando…</p>}
               {usuario && dadosAtuais && <>
@@ -910,18 +911,20 @@ function Aplicacao() {
                   confirmar={confirmarPedido} numeroPedido={numeroPedido} voltar={() => navegar(paginaInicial)} />}
                 {paginaAtiva === "/area-doador" && <>
                   <CabecalhoPagina titulo="Meu estoque de materiais" arte={lanterna} />
-                  <Estoque itens={dadosAtuais} />
+                  <Suspense fallback={<p className="loading-state" role="status">Carregando…</p>}>
+                    <Estoque itens={dadosAtuais} />
+                  </Suspense>
                 </>}
                 {paginaAtiva === "/solicitacoes" && <Solicitacoes pedidos={dadosAtuais}
                   enviarAoServidor={enviarAoServidor} recarregar={recarregar} />}
               </>}
               {!usuario && <TelaAcesso cadastro={paginaAtiva === "/cadastro"} navegar={navegar} entrar={entrar} cadastrar={cadastrar} contaCriada={contaCriada} avisoAcesso={avisoAcesso} />}
-            </motion.div>
+            </m.div>
           </AnimatePresence>}
         </main>
       </div>
     </div>
-  </MotionConfig>;
+  </MotionConfig></LazyMotion>;
 }
 
 createRoot(document.getElementById("root")).render(<Aplicacao />);
