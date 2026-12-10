@@ -1,114 +1,216 @@
 # ConectaDoações
 
-Projeto de Programação Orientada a Objetos do Bacharelado em Sistemas de Informação do IFAL. O ConectaDoações aproxima pessoas que precisam de materiais escolares de quem pode doá-los.
+Projeto da disciplina de **Programação Orientada a Objetos** do Bacharelado em Sistemas de Informação do **IFAL**. O **ConectaDoações** aproxima pessoas que precisam de materiais escolares (**beneficiários**) de pessoas que podem doá-los (**doadores**), com acesso integrado via **interface web** e **chatbot no WhatsApp**.
 
 ## Integrantes
 
-- Lukas Gomes da Silva
-- Allysson Matheus Paulo Ferreira
 - Abel Lucas Cavalcante de Melo
+- Allysson Matheus Paulo Ferreira
+- Lukas Gomes da Silva
+
+## Tecnologias utilizadas
+
+- **Back-end:** Java (JDK 21, compatível com JDK 17+) com servidor HTTP nativo (`com.sun.net.httpserver.HttpServer`).
+- **Front-end:** React + Vite executado via Node.js 24 (`npm`).
+- **Banco de dados:** SQLite (`sqlite3`) local com criação e migração automática de tabelas.
+- **Chatbot WhatsApp:** Node.js + WPPConnect + Google Chrome.
+- **Acesso pelo celular:** Túnel HTTPS temporário via `cloudflared` (ou endereço fixo via variável `CONECTA_SITE_URL`).
+- **Testes automatizados:** JUnit 5 (`lib/junit-platform-console-standalone-1.11.4.jar`), testes Java ponta a ponta e suíte simulada do chatbot.
+
+---
 
 ## Como executar no Windows
 
-Instale o JDK 17 ou superior, o [Node.js 24 com npm](https://nodejs.org/pt/download) e o [sqlite3](https://www.sqlite.org/download.html). Deixe os executáveis disponíveis no PATH. Para usar o WhatsApp, instale também o [Google Chrome](https://www.google.com/chrome/) no local padrão.
+### Pré-requisitos
 
-Para abrir o site no celular, instale o [cloudflared para Windows](https://developers.cloudflare.com/tunnel/downloads/) e deixe o executável no PATH. Com o WinGet, use `winget install --id Cloudflare.cloudflared --exact` e reabra o terminal depois da instalação.
+Instale o **JDK 21** (ou JDK 17+), o **[Node.js 24 com npm](https://nodejs.org/pt/download)** e o **[sqlite3](https://www.sqlite.org/download.html)**, deixando os executáveis disponíveis no `PATH`.
 
-Na raiz do projeto, execute:
+- Para usar o **WhatsApp**, instale também o **[Google Chrome](https://www.google.com/chrome/)** no local padrão.
+- Para abrir o site no **celular**, instale o **[cloudflared para Windows](https://developers.cloudflare.com/tunnel/downloads/)** e deixe o executável no `PATH`. Pelo WinGet:
+
+```powershell
+winget install --id Cloudflare.cloudflared --exact
+```
+
+*(Se instalar alguma ferramenta durante o processo e o terminal não reconhecer o comando, feche e reabra o terminal.)*
+
+### Inicialização
+
+Na raiz do projeto, execute no PowerShell (ou dê dois cliques em `iniciar.cmd`):
 
 ```powershell
 .\iniciar.cmd
 ```
 
-Também é possível dar dois cliques em `iniciar.cmd`. Antes de iniciar, o script confere o JDK, o SQLite, o Node.js, o Google Chrome e o cloudflared. Se algum estiver faltando, ele pergunta se pode instalar pelo winget. Sem o JDK, o SQLite ou o Node.js, o projeto não inicia. Sem o Chrome, o WhatsApp não inicia. Sem o cloudflared, o site não abre no celular. O script instala as dependências do frontend na primeira execução e compila a interface React. Assim que o site subir, abra [localhost:8080](http://localhost:8080/) no computador. O terminal inicia o WhatsApp automaticamente quando o link HTTPS ficar pronto ou quando o túnel falhar. O mesmo link abre o site no computador e no celular. Use **Ctrl+C** para encerrar os serviços.
+O script `iniciar.cmd` prepara o ambiente automaticamente:
+
+1. Confere se JDK 21, SQLite, Node.js 24, Google Chrome e `cloudflared` estão instalados. Se algum faltar, pergunta se pode instalar pelo `winget`.
+   - Sem **JDK**, **SQLite** ou **Node.js**, o projeto não inicia.
+   - Sem **Chrome**, o WhatsApp não inicia (o site local continua funcionando).
+   - Sem **cloudflared**, o site não abre no celular (o site local e o chat continuam funcionando).
+2. Limpa a pasta `compilacao`, instala as dependências do `frontend/` na primeira execução, compila a interface React e compila o código Java. Em caso de erro, pausa a janela para leitura da mensagem.
+3. Sobe o servidor local em **[http://localhost:8080](http://localhost:8080/)**.
+4. Inicia o túnel HTTPS em segundo plano (aguardando até 4 minutos, com fallback automático de QUIC para HTTP/2) e inicia o WhatsApp assim que o link HTTPS ficar pronto — ou mesmo quando o túnel falhar.
+5. Quem já possui um endereço HTTPS configurado pode definir `CONECTA_SITE_URL` antes de iniciar; o projeto valida esse endereço pelo mesmo processo.
+
+Use **Ctrl+C** no terminal para encerrar todos os serviços.
+
+---
+
+## Roteiro de uso e avaliação pelo site
+
+> **Dica para demonstração:** abra duas sessões de navegador ao mesmo tempo (uma janela normal para o **Doador** e uma janela anônima para o **Beneficiário**) para acompanhar todo o fluxo em tempo real.
+
+### 1. Cadastro e acesso
+
+1. Acesse [http://localhost:8080](http://localhost:8080/) e alterne entre **Entrar** e **Criar conta**.
+2. No cadastro, selecione primeiro a **UF** para carregar os municípios daquele estado. A base de municípios do IBGE está incluída no projeto e funciona totalmente offline.
+3. Crie uma conta com perfil **Doador** e outra com perfil **Beneficiário**:
+   - O cadastro pelo site exige um **e-mail único**.
+   - No WhatsApp, preencher o e-mail é opcional, e o beneficiário pode entrar no site usando o link temporário enviado pelo bot.
+   - Confira o telefone no cadastro do site (salvo em formato internacional, como `+5582999999999`), pois o titular desse número pode obter acesso pelo WhatsApp via vínculo automático.
+4. Na tela **Entrar**, informe e-mail e senha. O sistema abre automaticamente a área inicial correspondente ao perfil logado.
+
+### 2. Estoque do doador
+
+1. Logado como **Doador**, abra a aba **Estoque**.
+2. Use **Adicionar material** para somar unidades ao seu saldo.
+3. Cada saldo exibe a data e a hora da última alteração (horário de Fortaleza).
+4. Também é possível remover um material cadastrado do próprio estoque.
+
+### 3. Catálogo, carrinho e solicitações do beneficiário
+
+1. Logado como **Beneficiário**, abra o **Catálogo**, que exibe a soma das quantidades disponíveis de todos os doadores.
+2. Adicione os materiais desejados ao **Carrinho**, ajuste as quantidades e confirme o pedido.
+   - Os itens do carrinho permanecem no navegador até a confirmação do pedido ou a saída da conta.
+   - A confirmação cria a solicitação com status **Aguardando aceite** sem descontar unidades do estoque até que um doador assuma o pedido.
+3. Em **Minhas solicitações**, o beneficiário consulta seus pedidos (do mais novo para o mais antigo) e pode excluir solicitações que ainda estejam com status **Aguardando aceite** e sem nenhum aceite de doador.
+
+### 4. Assumir solicitações e regras de aceite
+
+1. Na área do **Doador**, abra **Solicitações** para visualizar os pedidos por solicitante, com data e hora de criação (horário de Fortaleza) e indicador de proximidade calculado offline (por estado, município e bairro).
+2. Abra **Ver materiais** para conferir os itens e quantidades pendentes.
+3. Clique em **Assumir** para reservar os materiais:
+   - **Aceite total:** reserva todos os itens de uma solicitação aberta. Em disputas simultâneas em pedido aberto, o aceite total tem prioridade sobre o parcial.
+   - **Aceite parcial:** permite selecionar parte das quantidades ainda disponíveis. Depois que um aceite parcial é estabelecido, novos aceites totais ficam bloqueados para aquele pedido, permitindo apenas aceites parciais complementares.
+   - **Validação de estoque:** se o saldo do doador for insuficiente para cobrir a reserva solicitada, o site exibe um aviso e pede confirmação explícita antes de concluir a reserva.
+
+---
 
 ## Vincular e testar o WhatsApp
 
-1. Escolha qual número vai responder pelo projeto. No celular desse número, abra o WhatsApp e vá a **Dispositivos conectados → Conectar um dispositivo**. No Android, essa opção fica no menu de três pontos. No iPhone, fica em Configurações.
-2. Escaneie o QR Code exibido no terminal do computador. Aguarde a mensagem **WhatsApp conectado**.
-3. De **outro número**, envie uma mensagem nova em uma conversa individual depois que o terminal indicar que o WhatsApp está conectado. Se o número corresponder a uma única conta de beneficiário disponível, o bot vincula a conversa automaticamente. Quando o vínculo automático não for possível, use **Cadastrar pelo WhatsApp**, **Cadastrar pelo site** ou **Vincular conta do site**. Para vincular manualmente uma conta existente, gere o código na área do beneficiário e envie-o ao bot em até 10 minutos.
-4. Na próxima execução, o programa reaproveita a sessão em `dados-locais/whatsapp/`. Para revogar o acesso, abra **Dispositivos conectados** no celular do bot, selecione o dispositivo do teste e toque em **Desconectar**.
+### 1. Conectar o número do bot
 
-Se você abrir o cadastro pelo site a partir do bot, mande outra mensagem depois de concluir. Quando o WhatsApp identificar o mesmo número com ou sem o nono dígito, o vínculo também pode ser feito automaticamente. O terminal informa a causa de uma falha de vínculo sem exibir telefones.
+1. Escolha o celular/número que vai responder pelo projeto.
+2. No WhatsApp desse celular, acesse **Dispositivos conectados → Conectar um dispositivo** (no Android, pelo menu de três pontos; no iPhone, em **Configurações**).
+3. Escaneie o **QR Code** exibido no terminal do computador e aguarde a mensagem **WhatsApp conectado**.
+4. Nas execuções seguintes, a sessão salva em `dados-locais/whatsapp/` é reaproveitada automaticamente. Para revogar o acesso, remova o dispositivo em **Dispositivos conectados** no celular.
 
-Se o WPPConnect não conseguir sincronizar a sessão salva e exibir `Phone not connected`, o terminal pergunta **Gerar um novo QR Code? [s/N]**. Digite **s** para guardar o perfil antigo e vincular o celular na mesma janela. Pressione **Enter** para preservar a sessão e deixar o site rodando sem o bot. O banco SQLite e os rascunhos são preservados nos dois casos.
+### 2. Interagir como beneficiário (de outro número)
 
-O bot só responde a mensagens novas recebidas em conversas individuais depois que a conexão estiver pronta. Mensagens anteriores à inicialização ou à reconexão são ignoradas. Após 30 minutos sem mensagens, o atendimento reinicia em silêncio e aguarda novo contato.
+1. Usando **outro número**, envie uma mensagem nova em conversa individual depois que o terminal exibir **WhatsApp conectado** (mensagens anteriores à inicialização ou reconexão são ignoradas).
+2. **Vínculo da conta:**
+   - Se o número corresponder a uma única conta de beneficiário disponível (inclusive com ou sem o nono dígito), o bot vincula a conversa automaticamente.
+   - Caso contrário, oferece **Cadastrar pelo WhatsApp**, **Cadastrar pelo site** ou **Vincular conta do site**.
+   - Para vínculo manual, gere o código na área do beneficiário no site e envie-o no chat em até 10 minutos. Enquanto aguarda o código, o usuário pode enviar **Voltar** (menu), **1** (cadastrar pelo WhatsApp) ou **2** (abrir cadastro no site).
+   - Se concluir o cadastro pelo site aberto a partir do bot, envie outra mensagem no chat para prosseguir. O terminal informa a causa de falhas de vínculo sem expor números de telefone.
+3. **Cadastro e comandos úteis no chat:**
+   - Durante o cadastro pelo WhatsApp, o bot valida cada resposta antes de avançar.
+   - Use **Pular** para deixar e-mail ou complemento em branco, **Corrigir** para alterar um dado no resumo e **Cancelar** para descartar o rascunho.
+   - Use **Menu** para voltar às opções, **Sair** para encerrar o atendimento e **teste conecta** para verificar a conexão.
+   - Após 30 minutos sem mensagens, o atendimento reinicia em silêncio e retorna ao menu na próxima interação.
+   - Pausas, comandos de saída e reinícios do projeto preservam rascunhos em `dados-locais/whatsapp/rascunhos/`. Apenas cadastros e pedidos confirmados são gravados no SQLite.
+4. **Menu principal da conta vinculada:**
+   - Ao concluir o cadastro ou vincular a conta, o bot exibe: **Ver catálogo**, **Minhas solicitações**, **Nova solicitação** e **Atualizar cadastro**.
+   - **Ver catálogo** e **Nova solicitação** exibem até 10 materiais por página, com a opção **Mostrar mais** quando houver itens adicionais. Em qualquer etapa de **Nova solicitação**, envie **0**, **Voltar** ou **Menu** para voltar preservando o rascunho.
+   - **Minhas solicitações** exibe o histórico e o status dos pedidos da conta, inclusive os feitos pelo site.
+   - **Ver catálogo no site** gera um link HTTPS de uso único válido por 5 minutos que abre o catálogo já autenticado (mesmo para beneficiários sem e-mail/senha). Se o túnel HTTPS não estiver disponível, o bot informa que o acesso pelo celular está indisponível e continua atendendo normalmente pelo chat.
 
-Se apenas o site iniciar, confira se `node --version` e `npm.cmd --version` funcionam no PowerShell, se o Chrome está instalado e se o computador tem acesso à internet. Depois de corrigir o problema, encerre o projeto e abra `iniciar.cmd` novamente. Cada instalação do GitHub cria sua própria sessão local.
+### 3. Testar os avisos de aceite pelo WhatsApp
 
-Durante o cadastro pelo WhatsApp, o bot valida cada resposta antes de passar à próxima pergunta. Use **Pular** para deixar o e-mail ou o complemento em branco, **Corrigir** para mudar um dado no resumo ou **Cancelar** para descartar o rascunho. Quando o WhatsApp fornecer o número do remetente, ele aparece como telefone de contato. O sistema salva números brasileiros em formato internacional, como `+5582999999999`. A opção de receber avisos é registrada para quando o envio de notificações estiver disponível.
+1. Com o WhatsApp do projeto conectado, entre no site como **Beneficiário** e abra **WhatsApp → Receber avisos de aceite pelo WhatsApp**.
+2. Clique em **Enviar código** e confirme no site o código recebido no número cadastrado (funciona mesmo para números que nunca conversaram com o bot).
+3. Crie um pedido e aceite pelo menos um material usando uma conta de **Doador**.
+4. O beneficiário recebe automaticamente no WhatsApp o resumo das quantidades reservadas e a indicação de eventuais materiais ainda pendentes.
+   - Quem já autorizou avisos durante o cadastro no bot continua recebendo normalmente, podendo desativar a opção pelo site ou em **Atualizar cadastro** no chat.
+   - Se o WhatsApp desconectar antes do envio, a reserva permanece salva e o aviso aguarda a reconexão.
 
-**Menu** volta às opções e **Sair** encerra o atendimento. Depois de 30 minutos sem mensagens, o bot volta ao menu na próxima interação. A pausa, esses comandos e o reinício do projeto preservam os rascunhos em `dados-locais/whatsapp/rascunhos/`. Ao retornar, o bot oferece retomar o cadastro ou mostra o pedido em andamento quando você escolhe **Nova solicitação**. O SQLite recebe apenas os cadastros e pedidos concluídos e confirmados. O comando **teste conecta** verifica a conexão.
+### 4. Solução de problemas do WhatsApp
 
-Se estiver aguardando um código de vínculo, use **Voltar** para retornar ao menu, **1** para cadastrar pelo WhatsApp ou **2** para abrir o cadastro no site.
+- **Erro `Phone not connected`:** o terminal pergunta `Gerar um novo QR Code? [s/N]`. Digite **s** para arquivar o perfil antigo e escanear um novo QR Code na mesma janela, ou pressione **Enter** para manter a sessão atual e deixar apenas o site ativo. O SQLite e os rascunhos são preservados nos dois casos.
+- **Somente o site iniciou:** confirme se `node --version` e `npm.cmd --version` funcionam no PowerShell, se o Google Chrome está instalado e se há conexão com a internet. Corrija, encerre o terminal e rode `.\iniciar.cmd` novamente.
 
-O menu inicial da conta vinculada oferece **Ver catálogo**, **Minhas solicitações**, **Nova solicitação** e **Atualizar cadastro**. Ao concluir o cadastro pelo WhatsApp, o bot já mostra esse menu. O catálogo mostra no chat os materiais disponíveis e oferece **Ver catálogo no site** ou **Mais opções** para acessar as demais ações. Em **Nova solicitação**, os materiais e **Abrir catálogo no site** têm números. Nas duas listas, quando houver mais de 10 materiais, o bot exibe os 10 primeiros e a opção **Mostrar mais** para ver o restante. Em qualquer etapa do pedido, envie **0**, **Voltar** ou **Menu** para retornar ao menu principal com o rascunho preservado. O histórico mostra o status dos pedidos da conta, inclusive os feitos pelo site. Novos pedidos começam como **Aguardando aceite**.
+---
 
-O túnel é público e temporário. O projeto espera pelo endereço por até quatro minutos em segundo plano e exibe o link assim que a verificação HTTPS passar. Se houver falha de conexão por QUIC, o projeto pode tentar novamente por HTTP/2 dentro do mesmo prazo. Se o endereço falhar na inicialização, o terminal informa a causa e o WhatsApp inicia mesmo assim. O bot continua atendendo cadastro, catálogo e pedidos pelo chat, e as opções que abrem o site respondem que o acesso pelo celular está indisponível. O site local continua disponível. Se o HTTPS cair depois de o bot iniciar, os links ficam temporariamente indisponíveis. Quem já tem um endereço HTTPS configurado pode informar `CONECTA_SITE_URL` antes de iniciar. O projeto verifica esse endereço pelo mesmo processo.
+## Rotas da API de listagem e exclusão
 
-Para abrir o catálogo com a conta vinculada, escolha **Ver catálogo no site** no bot. O link HTTPS abre o catálogo na mesma conta e é de uso único, válido por cinco minutos. Funciona mesmo para beneficiários cadastrados pelo WhatsApp sem e-mail ou senha. Se o link expirar, peça outro pelo bot.
+As rotas `POST` exigem o campo `token` do formulário, seguindo o mesmo padrão de proteção CSRF das demais rotas da API. Sem login, respondem `401`; com perfil inadequado, respondem `403`. Mensagens de erro são retornadas no campo `error`.
 
-## Cadastro e acesso
+| Rota | Perfil | Parâmetros enviados | Resposta |
+| :--- | :--- | :--- | :--- |
+| `GET /api/minhas-solicitacoes` | Beneficiário | Nenhum | Lista de pedidos do mais novo para o mais antigo com `id`, `status`, `itens` (`material` e `quantidade`) e `podeExcluir` (`true` apenas quando o pedido está em **Aguardando aceite** e sem aceites). |
+| `POST /api/solicitacoes/excluir` | Beneficiário | `id`, `token` | `200` quando exclui a própria solicitação elegível; `400` quando o pedido não pode ser excluído. |
+| `POST /api/estoque/remover` | Doador | `material`, `token` | `200` quando remove o material do estoque do doador; `400` quando o material não existe no estoque. |
 
-Na tela de acesso, alterne entre **Entrar** e **Criar conta**. No cadastro, selecione primeiro a UF para ver os municípios daquele estado. A lista do IBGE está incluída no projeto e funciona offline.
+---
 
-O cadastro pelo site exige um e-mail único. Na tela **Entrar**, informe o e-mail e a senha para abrir a área correspondente ao seu perfil. No WhatsApp, preencher o e-mail é opcional, e o beneficiário pode usar o link temporário do bot para entrar no site. Confira o telefone ao se cadastrar pelo site, pois o titular desse número pode obter acesso pelo WhatsApp quando a conta for vinculada automaticamente.
+## Banco de dados local
 
-## Estoque e solicitações
+- O site e o chatbot compartilham o banco SQLite em `dados-locais/conecta-doacoes.sqlite`.
+- O Java cria o arquivo e todas as tabelas automaticamente na primeira execução.
+- Ao abrir bases existentes, o `BancoLocal` aplica migrações internas de forma automática (como e-mail opcional e status/aceites das solicitações), preservando contas, estoques, solicitações e vínculos do WhatsApp.
+- Para começar com um banco limpo, encerre o servidor, apague apenas `dados-locais/conecta-doacoes.sqlite` e execute `.\iniciar.cmd` novamente.
+- A sessão e os rascunhos do chatbot ficam separados em `dados-locais/whatsapp/`.
+- Caso possua um banco criado antes da inclusão de data e hora em Estoque e Solicitações, encerre o projeto, renomeie `dados-locais/conecta-doacoes.sqlite` como backup e reinicie para recriar o banco com as novas colunas.
 
-- **Doador.** Em **Estoque**, use **Adicionar material** para somar unidades ao seu saldo. Em **Solicitações**, consulte os pedidos por solicitante e abra **Ver materiais** para ver as quantidades.
-- **Beneficiário.** O **Catálogo** soma as quantidades disponíveis de todos os doadores. Adicione os materiais ao **Carrinho**, ajuste as quantidades e confirme o pedido. A confirmação não reserva nem desconta unidades.
+---
 
-O **Estoque** mostra a data e a hora da última alteração de cada saldo. **Solicitações** mostra a data e a hora em que o pedido foi criado. As duas telas usam o horário de Fortaleza. O botão **Assumir** permite reservar todos os materiais de um pedido aberto ou escolher parte das quantidades ainda disponíveis. Se o estoque do doador for insuficiente, o site pede confirmação antes de fazer a reserva.
+## Arquitetura, padrões de projeto e critérios de POO
 
-### Excluir materiais e solicitações
+### Camadas do sistema
 
-O back-end oferece uma listagem e duas exclusões. As exclusões usam `POST` com o campo `token` do formulário, como as demais rotas da API.
+- **`view`:** Servidor HTTP em Java (`ServidorLocal`, `ContaWeb`, `ContaWhatsApp`) que entrega a interface React de `frontend/`, gerencia sessões/tokens e acessa os dados exclusivamente por meio dos BOs.
+- **`vo`:** *Value Objects* imutáveis (`record`) que transportam dados de cadastro, acesso, estoque, solicitações e aceites (`AceiteVO`).
+- **`bo`:** Regras de negócio, validações, proteção de senhas, cálculo offline de proximidade (`CalculadoraProximidade`) e arbitragem de aceites (`AceiteBO`, `PoliticaPrioridadeSimultanea`). `Usuario` (abstrata) define `tipo()` e `areaInicial()`; `Conta` (abstrata) adiciona endereço e hash de senha; `Doador` e `Beneficiario` herdam de `Conta` e sobrescrevem esses métodos.
+- **`dao`:** Persistência transacional em SQLite (`BancoLocal`, `AdaptadorSqlite`, `ContaSqliteDAO`, `EstoqueDoadorDAO`, `PainelDoacoesDAO`, `AceiteDAO`), respeitando as interfaces `ContaDAO`, `EstoqueDAO` e `SolicitacaoDAO`.
 
-- **`GET /api/minhas-solicitacoes`**: lista as solicitações do beneficiário logado, da mais nova para a mais antiga. Cada pedido traz `id`, `status`, `itens` (com `material` e `quantidade`) e `podeExcluir`, que indica se o botão de excluir deve aparecer.
-- **`POST /api/estoque/remover`**: o doador logado envia `material` para remover esse material do próprio estoque.
-- **`POST /api/solicitacoes/excluir`**: o beneficiário logado envia `id` para excluir a própria solicitação. Só é possível excluir pedidos com status **Aguardando aceite** e sem nenhum aceite de doador.
+### Padrões de projeto aplicados
 
-Em caso de erro, as rotas respondem `400` com a mensagem em `error`.
+- **Strategy:**
+  - `ProtecaoSenha` desacopla a estratégia de hash de senhas, implementada com PBKDF2 + HMAC-SHA256 e sal aleatório por conta usando APIs nativas do JDK.
+  - `PoliticaAceite` desacopla a estratégia de arbitragem de disputas, implementada por `PoliticaPrioridadeSimultanea` (`TOTAL > PARCIAL` apenas em disputas simultâneas de solicitações abertas e bloqueio de `TOTAL` após aceite `PARCIAL`).
+- **Factory Method:** `Conta.criar` recebe o `TipoConta` e retorna a instância correta de `Doador` ou `Beneficiario`, evitando que BO e DAO conheçam diretamente as subclasses concretas.
+- **DAO (Data Access Object):** Separa a lógica de negócio da persistência SQLite por meio de interfaces (`ContaDAO`, `EstoqueDAO`, `SolicitacaoDAO`) e implementações dedicadas.
+- **Adapter:** `AdaptadorSqlite` encapsula a comunicação com o executável `sqlite3`, permitindo que os DAOs trabalhem com operações de banco sem lidar diretamente com o processo externo.
 
-### Testar os avisos de aceite
+### Mapeamento dos critérios de avaliação
 
-1. Com o WhatsApp do projeto conectado, entre no site como beneficiário. Abra **WhatsApp → Receber avisos de aceite pelo WhatsApp**.
-2. Clique em **Enviar código** e confirme no site o código recebido no número do cadastro. Pode ser um número que nunca conversou com o bot.
-3. Crie um pedido e aceite pelo menos um dos materiais em outra conta, de doador. O aviso lista as quantidades reservadas e informa se ainda faltam materiais.
+| Critério | Peso da seção | Onde está no código |
+| :--- | :---: | :--- |
+| **Classes abstratas, concretas e interfaces** | 35% | `Usuario` e `Conta` são abstratas; `Doador` e `Beneficiario` são concretas; interfaces `ContaDAO`, `EstoqueDAO`, `SolicitacaoDAO`, `PoliticaAceite` e `ProtecaoSenha`. |
+| **Encapsulamento** | 35% | Atributos `private final` no domínio; `VO`s modelados como `record` imutáveis. |
+| **Construtores** | 35% | BOs e DAOs recebem dependências via construtor; `Conta.criar` instancia a subclasse correspondente. |
+| **Herança** | 35% | `Doador` e `Beneficiario` herdam de `Conta`, que herda de `Usuario`. |
+| **Polimorfismo** | 35% | `tipo()` e `areaInicial()` são sobrescritos em cada subclasse e usados no login para abrir a área correta. |
+| **Camadas View, BO, VO e DAO** | 20% | Pacotes `view`, `bo`, `vo` e `dao`; a `view` acessa dados somente pelos BOs. |
+| **Dois ou mais padrões de projeto** | 20% | Strategy, DAO, Factory Method e Adapter (descritos acima). |
+| **Testes unitários de BO e DAO** | 25% | 49 testes JUnit 5 em `test/bo` e `test/dao`. |
+| **Exceções personalizadas** | 25% | 9 exceções próprias (como `ExcecaoItemInvalido` e `ExcecaoSolicitacaoNaoExcluida`), sem `catch (Throwable)`. |
+| **CRUD completo** | 20% | `INSERT`, `SELECT`, `UPDATE` e `DELETE` (incluindo remover material do estoque e excluir solicitação). |
+| **Collections** | 20% | `List`, `Map`, `Set`, `ArrayList`, `HashMap`, `LinkedHashMap` e `TreeMap`. |
 
-Quem já autorizou os avisos no bot pode continuar usando essa preferência. O beneficiário pode desativá-la pelo site ou pelo menu **Atualizar cadastro** do bot. Se o WhatsApp desconectar antes do envio de um aviso, o pedido continua reservado e o aviso aguarda a reconexão.
+---
 
-## Banco local
+## Testes automatizados
 
-O site e o chatbot usam `dados-locais/conecta-doacoes.sqlite`. O Java cria o arquivo e as tabelas na primeira execução. Ao abrir um banco antigo, aplica internamente as migrações de e-mail opcional e de status das solicitações, preservando contas, estoque, solicitações e vínculos com o WhatsApp.
-
-Para começar com um banco vazio, encerre o projeto, apague apenas `dados-locais/conecta-doacoes.sqlite` e inicie novamente. A sessão e os rascunhos do chatbot ficam em `dados-locais/whatsapp/`. No site, o carrinho fica na aba do beneficiário até a confirmação do pedido ou a saída da conta.
-
-Se seu banco foi criado antes da inclusão de data e hora no Estoque e nas Solicitações, encerre o projeto e renomeie `dados-locais/conecta-doacoes.sqlite` para guardar uma cópia. Na próxima execução, o Java cria um banco vazio com as novas colunas.
-
-## Camadas e padrões
-
-- **View.** O Java serve a interface React de `frontend/`, recebe os dados e controla a sessão local.
-- **VO.** Transporta os campos de cadastro, acesso e estoque.
-- **BO.** Valida os dados, protege a senha, confere as credenciais e valida os materiais e as quantidades. `Usuario` é abstrata e declara `tipo()` e `areaInicial()`. `Conta`, também abstrata, acrescenta o endereço e o hash da senha. `Doador` e `Beneficiario` herdam de `Conta` e sobrescrevem esses métodos, e o site usa `areaInicial()` para abrir a área de cada perfil.
-- **DAO.** Grava contas, saldos por doador e itens de pedidos confirmados. Consulta os materiais disponíveis e as solicitações com os nomes dos respectivos titulares. Os BOs dependem das interfaces `ContaDAO`, `EstoqueDAO` e `SolicitacaoDAO`, e a View acessa os dados somente pelos BOs.
-
-**Strategy.** O BO usa a interface `ProtecaoSenha`. A implementação usa PBKDF2 com HMAC-SHA256 e um sal aleatório por conta, com as APIs do JDK.
-
-**Factory Method.** `Conta.criar` recebe o `TipoConta` e devolve um `Doador` ou um `Beneficiario`. O BO e o DAO criam contas por esse método sem conhecer as subclasses.
-
-**Adapter.** `AdaptadorSqlite` executa as instruções por meio do programa `sqlite3`. O DAO mapeia os dados e delega ao adaptador a comunicação com o processo.
-
-## Testes
-
-Para rodar os testes de cadastro, catálogo, pedidos e perfil, execute na raiz do projeto.
+Para executar toda a suíte de testes na raiz do projeto, rode:
 
 ```powershell
 .\iniciar.cmd testar
 ```
 
-Os testes unitários usam JUnit 5 (`lib/junit-platform-console-standalone-1.11.4.jar`) e ficam em `test/bo` e `test/dao`. Eles cobrem as regras de `ContaBO`, `EstoqueDoadorBO` e `SolicitacaoBO` e os métodos de `ContaSqliteDAO`, `EstoqueDoadorDAO` e `PainelDoacoesDAO`, cada teste com um SQLite temporário próprio. Os testes em `test/` testam o site e o bot de ponta a ponta. Os testes do chat simulam as mensagens sem abrir uma sessão do WhatsApp.
+O modo `testar` limpa a pasta `compilacao`, verifica o JAR do JUnit 5 em `lib/junit-platform-console-standalone-1.11.4.jar` e executa **89 testes automatizados**:
 
-Para verificar o fluxo pela interface, abra duas sessões de navegador, uma para cada perfil. Adicione um material ao estoque do doador e confira a quantidade no catálogo do beneficiário. Confirme um pedido pelo carrinho e abra **Solicitações** na sessão do doador para conferir o solicitante e os itens.
+- **49 testes unitários (JUnit 5)** em `test/bo` e `test/dao`, cobrindo `ContaBO`, `EstoqueDoadorBO`, `SolicitacaoBO`, `ContaSqliteDAO`, `EstoqueDoadorDAO` e `PainelDoacoesDAO`, cada um com um banco SQLite temporário isolado.
+- **4 testes Java de ponta a ponta** em `test/`, validando os fluxos completos do site e do servidor.
+- **36 testes do chatbot**, simulando mensagens, rascunhos e estados de conversa sem necessidade de abrir uma sessão real do WhatsApp.
