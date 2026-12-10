@@ -29,6 +29,12 @@ public final class SolicitacaoBO {
         return id;
     }
 
+    public void excluir(long beneficiarioId, long solicitacaoId) throws IOException {
+        if (!painel.excluir(beneficiarioId, solicitacaoId)) {
+            throw new ExcecaoSolicitacaoNaoExcluida();
+        }
+    }
+
     public List<MaterialDisponivelVO> catalogo() throws IOException {
         return painel.totaisDisponiveis();
     }

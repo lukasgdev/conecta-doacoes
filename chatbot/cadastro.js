@@ -6,6 +6,7 @@ const apresentacao = 'Olá! Sou o bot do ConectaDoações. Aqui você pode solic
 const oferta = '1 — Cadastrar pelo WhatsApp\n2 — Cadastrar pelo site\n3 — Vincular conta do site';
 const menuBeneficiario = '1 — Ver catálogo\n2 — Minhas solicitações\n3 — Nova solicitação\n4 — Atualizar cadastro';
 const opcoesCatalogo = '1 — Ver catálogo no site\n2 — Mais opções';
+const opcoesDoCatalogo = rascunho => (rascunho.restante ? `${opcoesCatalogo}\n3 — Mostrar mais` : opcoesCatalogo);
 const menuOutrasOpcoes = 'O que você quer fazer?\n\n1 — Minhas solicitações\n2 — Nova solicitação\n3 — Atualizar cadastro\n4 — Voltar ao catálogo';
 const formatoEmail = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const campos = [
@@ -213,7 +214,12 @@ function criarCadastro(api, {
     const chamar = (rota, dados) => api(rota, { ...dados, conversa });
     if (rascunho.etapa === 'catalogo') {
       if (['1', 'ver no site', 'ver catálogo no site', 'ver catalogo no site'].includes(comando)) {
-        return `${await catalogoSite(conversa)}\n\n${opcoesCatalogo}`;
+        return `${await catalogoSite(conversa)}\n\n${opcoesDoCatalogo(rascunho)}`;
+      }
+      if (rascunho.restante && ['3', 'mostrar mais'].includes(comando)) {
+        const restante = rascunho.restante;
+        delete rascunho.restante;
+        return `${restante}\n\n${opcoesCatalogo}`;
       }
       if (['2', 'mais opções', 'mais opcoes'].includes(comando)) {
         rascunho.etapa = 'opcoes';
@@ -223,15 +229,17 @@ function criarCadastro(api, {
         rascunho.etapa = 'beneficiario';
         return menuBeneficiario;
       }
-      return opcoesCatalogo;
+      return opcoesDoCatalogo(rascunho);
     }
     if (['beneficiario', 'opcoes'].includes(rascunho.etapa)) {
       const menuPrincipal = rascunho.etapa === 'beneficiario';
       const abrirCatalogo = menuPrincipal ? ['1', 'ver catálogo', 'ver catalogo']
         : ['4', 'voltar', 'voltar ao catálogo', 'voltar ao catalogo'];
       if (abrirCatalogo.includes(comando)) {
+        const catalogo = await mostrarCatalogo(chamar);
         rascunho.etapa = 'catalogo';
-        return `${await mostrarCatalogo(chamar)}\n\n${opcoesCatalogo}`;
+        rascunho.restante = catalogo.restante;
+        return `${catalogo.mensagem}\n\n${opcoesDoCatalogo(rascunho)}`;
       }
       const fluxos = {
         [menuPrincipal ? '2' : '1']: () => [consultaPedidos(chamar), 'mais'],
@@ -357,8 +365,8 @@ function criarCadastro(api, {
     const resultado = await api('/cadastro', { conversa, ...rascunho.dados });
     if (resultado.status === 200 && resultado.texto === 'Cadastro concluído!') {
       armazenamento.remover(conversa, 'cadastro');
-      rascunhos.delete(conversa);
-      return resultado.texto;
+      rascunhos.set(conversa, { etapa: 'beneficiario' });
+      return `${resultado.texto}\n\n${menuBeneficiario}`;
     }
     if ([400, 409, 422].includes(resultado.status)) {
       return `${resultado.texto}\nResponda *Corrigir* para ajustar os dados ou *Cancelar* para sair.`;

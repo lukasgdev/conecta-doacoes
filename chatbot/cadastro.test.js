@@ -40,7 +40,7 @@ test('conclui o cadastro depois de corrigir o e-mail e reconhece o vínculo', as
   assert.match(await enviar('Corrigir'), /Qual campo/);
   assert.match(await enviar('2'), /Qual é seu e-mail/);
   assert.match(await enviar('ana@example.com'), /Município: Maceió/);
-  assert.equal(await enviar('Confirmar'), 'Cadastro concluído!');
+  assert.match(await enviar('Confirmar'), /^Cadastro concluído!\n\n1 — Ver catálogo\n2 — Minhas solicitações\n3 — Nova solicitação\n4 — Atualizar cadastro$/);
   assert.match(await enviar('Oi'), /Seu cadastro de beneficiário está vinculado/);
 });
 
@@ -219,7 +219,7 @@ test('permite pular e-mail depois de corrigir a entrada e conclui o cadastro', a
     await enviar(valor);
   }
   assert.match(await enviar('Não'), /E-mail: não informado/);
-  assert.equal(await enviar('Confirmar'), 'Cadastro concluído!');
+  assert.match(await enviar('Confirmar'), /^Cadastro concluído!\n\n1 — Ver catálogo\n2 — Minhas solicitações\n3 — Nova solicitação\n4 — Atualizar cadastro$/);
 });
 
 test('abre o catálogo e conclui pedido com itens das duas listas preservando o rascunho', async () => {
@@ -248,19 +248,19 @@ test('abre o catálogo e conclui pedido com itens das duas listas preservando o 
   assert.match(inicio, /1 — Ver catálogo/);
   assert.match(inicio, /2 — Minhas solicitações\n3 — Nova solicitação\n4 — Atualizar cadastro/);
   const catalogo = await enviar('1');
-  assert.match(catalogo, /Caderno — 50 unidades[\s\S]*Borracha — 10 unidades[\s\S]*Mais opções/);
-  assert.doesNotMatch(catalogo, /Papel|Minhas solicitações|Atualizar cadastro/);
+  assert.match(catalogo, /Caderno — 50 unidades[\s\S]*Borracha — 10 unidades\n• Papel — 2 unidades[\s\S]*Mais opções/);
+  assert.doesNotMatch(catalogo, /Minhas solicitações|Atualizar cadastro/);
   assert.match(await enviar('1'), /uso único.*5 minutos[\s\S]*\/acesso-whatsapp#[a-z]{43}[\s\S]*Mais opções/);
   assert.match(await enviar('2'), /Minhas solicitações[\s\S]*Atualizar cadastro/);
-  assert.match(await enviar('2'), /Borracha[\s\S]*6 — Outros materiais\n7 — Abrir catálogo no site\n\n0 — Voltar/);
+  assert.match(await enviar('2'), /Borracha \(10 un.\)\n6 — Papel \(2 un.\)\n7 — Abrir catálogo no site\n\n0 — Voltar/);
   assert.match(await enviar('7'), /acesso-whatsapp#/);
   await enviar('1');
   assert.match(await enviar('ver no site'), /acesso-whatsapp#/);
   await enviar('3');
-  await enviar('Adicionar');
-  assert.match(await enviar('6'), /1 — Papel.*\n2 — Voltar aos cinco primeiros\n3 — Abrir catálogo no site/);
-  assert.match(await enviar('3'), /acesso-whatsapp#[\s\S]*1 — Papel/);
-  await enviar('1');
+  const lista = await enviar('Adicionar');
+  assert.doesNotMatch(lista, /Outros materiais/);
+  assert.match(await enviar('7'), /acesso-whatsapp#[\s\S]*6 — Papel/);
+  assert.match(await enviar('6'), /Quantas unidades de Papel/);
   assert.match(await enviar('2'), /Caderno \(3 un.\)/);
   assert.match(await enviar('Confirmar'), /tentar novamente/);
   assert.match(await enviar('Confirmar'), /Solicitação #8 registrada/);
@@ -307,9 +307,7 @@ test('volta ao menu durante a quantidade e retoma o item sem gravar', async () =
   });
   const enviar = texto => responder('123456789@lid', texto);
   await enviar('Oi');
-  assert.match(await enviar('3'), /2 — Outros materiais\n3 — Abrir catálogo no site/);
-  assert.match(await enviar('2'), /Nenhum material.*\n1 — Voltar aos cinco primeiros\n2 — Abrir catálogo no site/);
-  await enviar('1');
+  assert.match(await enviar('3'), /1 — Caderno \(10 un.\)\n2 — Abrir catálogo no site/);
   assert.match(await enviar('1'), /Quantas unidades de Caderno/);
   assert.match(await enviar('0'), /3 — Nova solicitação/);
   assert.match(await enviar('3'), /Caderno — quantidade pendente/);
@@ -328,8 +326,8 @@ test('oferece atalhos numerados mesmo quando o estoque está vazio', async () =>
   });
   const enviar = texto => responder('123456789@lid', texto);
   await enviar('Oi');
-  assert.match(await enviar('3'), /Nenhum material.*\n1 — Outros materiais\n2 — Abrir catálogo no site/);
-  assert.match(await enviar('2'), /acesso-whatsapp#/);
+  assert.match(await enviar('3'), /Nenhum material.*\n1 — Abrir catálogo no site/);
+  assert.match(await enviar('1'), /acesso-whatsapp#/);
   assert.match(await enviar('0'), /1 — Ver catálogo/);
 });
 
@@ -404,4 +402,38 @@ test('permite abrir histórico, novo pedido e edição direto pelo menu inicial'
   assert.match(await enviar('3'), /Caderno/);
   assert.match(await enviar('Cancelar'), /1 — Ver catálogo/);
   assert.match(await enviar('4'), /O que deseja atualizar/);
+});
+
+test('mostra até 10 materiais e oferece Mostrar mais no catálogo e na solicitação', async () => {
+  const materiais = Array.from({ length: 12 }, (_, i) => `Item${String(i + 1).padStart(2, '0')}|${20 - i}`).join('\n');
+  const responder = criarCadastro(async (rota, dados) => {
+    if (rota === '/consulta') return { status: 200, texto: 'cadastrada' };
+    if (rota === '/catalogo') return { status: 200, texto: materiais };
+    if (rota === '/acesso-site') return linkCatalogo;
+    assert.equal(rota, '/solicitacao');
+    assert.deepEqual([dados.material0, dados.quantidade0], ['Item12', 1]);
+    return { status: 200, texto: 'Solicitação #9 registrada.' };
+  });
+  const enviar = texto => responder('123456789@lid', texto);
+  await enviar('Oi');
+
+  const catalogo = await enviar('1');
+  assert.match(catalogo, /Item10 — 11 unidades\n\n1 — Ver catálogo no site\n2 — Mais opções\n3 — Mostrar mais$/);
+  assert.doesNotMatch(catalogo, /Item11/);
+  const restante = await enviar('Mostrar mais');
+  assert.match(restante, /^\*Mais materiais disponíveis\*\n• Item11 — 10 unidades\n• Item12 — 9 unidades\n\n1 — Ver/);
+  assert.doesNotMatch(restante, /Item10|Mostrar mais/);
+  assert.match(await enviar('2'), /Nova solicitação/);
+
+  const lista = await enviar('2');
+  assert.match(lista, /10 — Item10 \(11 un.\)\n11 — Mostrar mais\n12 — Abrir catálogo no site\n\n0 — Voltar/);
+  assert.doesNotMatch(lista, /Item11/);
+  assert.match(await enviar('12'), /acesso-whatsapp#[\s\S]*11 — Mostrar mais/);
+  const mais = await enviar('11');
+  assert.match(mais, /^Mais materiais disponíveis\n11 — Item11 \(10 un.\)\n12 — Item12 \(9 un.\)\n13 — Abrir catálogo no site/);
+  assert.doesNotMatch(mais, /Item10|Mostrar mais/);
+  assert.match(await enviar('12'), /Quantas unidades de Item12/);
+  assert.match(await enviar('1'), /Item12 \(1 un.\)/);
+  assert.match(await enviar('Adicionar'), /11 — Mostrar mais/);
+  await enviar('0');
 });

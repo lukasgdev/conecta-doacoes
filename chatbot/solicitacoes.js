@@ -1,5 +1,7 @@
 const { randomUUID } = require('node:crypto');
 
+const LIMITE_LISTA = 10;
+
 async function listarMateriais(api) {
   const resposta = await api('/catalogo');
   if (resposta.status !== 200) return null;
@@ -16,11 +18,15 @@ function linhasMateriais(materiais) {
 
 async function mostrarCatalogo(api) {
   const materiais = await listarMateriais(api);
-  if (!materiais) return 'Catálogo indisponível. Envie *Voltar* e tente novamente.';
-  if (!materiais.length) return 'Ainda não há materiais disponíveis para doação.';
-  return ['*Materiais disponíveis para doação*', ...materiais.slice(0, 5)
-    .map(({ material, quantidade }) => `• ${material} — ${quantidade} ${quantidade === '1' ? 'unidade' : 'unidades'}`)]
-    .join('\n');
+  if (!materiais) return { mensagem: 'Catálogo indisponível. Envie *Voltar* e tente novamente.' };
+  if (!materiais.length) return { mensagem: 'Ainda não há materiais disponíveis para doação.' };
+  const linhas = materiais
+    .map(({ material, quantidade }) => `• ${material} — ${quantidade} ${quantidade === '1' ? 'unidade' : 'unidades'}`);
+  const restante = linhas.slice(LIMITE_LISTA);
+  return {
+    mensagem: ['*Materiais disponíveis para doação*', ...linhas.slice(0, LIMITE_LISTA)].join('\n'),
+    restante: restante.length ? ['*Mais materiais disponíveis*', ...restante].join('\n') : undefined,
+  };
 }
 
 function consultaPedidos(api) {
@@ -42,8 +48,7 @@ function novaSolicitacao(api, link, { salvo, salvar, remover }) {
   let retomando = Boolean(salvo);
   let etapa = 'inicio';
   let materiais = [];
-  let exibidos = [];
-  let mostrandoOutros = false;
+  let expandido = false;
 
   function resumo() {
     if (pedido.aguardandoConfirmacao) {
@@ -61,13 +66,19 @@ function novaSolicitacao(api, link, { salvo, salvar, remover }) {
       ...pendente, '', '1 — Continuar solicitação', '2 — Descartar rascunho e começar outra'].join('\n') };
   }
 
-  function opcoes(outros = false) {
-    mostrandoOutros = outros;
-    exibidos = outros ? materiais.slice(5) : materiais.slice(0, 5);
-    const linhas = exibidos.length ? linhasMateriais(exibidos) : ['Nenhum material nesta lista.'];
-    return [outros ? 'Outros materiais disponíveis' : 'Materiais com mais unidades disponíveis', ...linhas,
-      `${exibidos.length + 1} — ${outros ? 'Voltar aos cinco primeiros' : 'Outros materiais'}`,
-      `${exibidos.length + 2} — Abrir catálogo no site`].join('\n');
+  const temMais = () => !expandido && materiais.length > LIMITE_LISTA;
+  const visiveis = () => (temMais() ? materiais.slice(0, LIMITE_LISTA) : materiais);
+
+  // Com o restante, mostra só os itens a partir do 11º, mantendo a numeração da lista completa.
+  function opcoes(somenteRestante = false) {
+    const lista = visiveis();
+    const todas = linhasMateriais(lista);
+    const linhas = !materiais.length ? ['Nenhum material disponível no momento.']
+      : somenteRestante ? todas.slice(LIMITE_LISTA) : todas;
+    const extras = temMais()
+      ? [`${lista.length + 1} — Mostrar mais`, `${lista.length + 2} — Abrir catálogo no site`]
+      : [`${lista.length + 1} — Abrir catálogo no site`];
+    return [somenteRestante ? 'Mais materiais disponíveis' : 'Materiais disponíveis', ...linhas, ...extras].join('\n');
   }
 
   return async comando => {
@@ -96,20 +107,23 @@ function novaSolicitacao(api, link, { salvo, salvar, remover }) {
     }
     if (comando === 'ver no site') {
       const endereco = await link();
-      return { mensagem: etapa === 'material' ? `${endereco}\n\n${opcoes(mostrandoOutros)}` : endereco };
+      return { mensagem: etapa === 'material' ? `${endereco}\n\n${opcoes()}` : endereco };
     }
     if (etapa === 'material') {
       if (comando === 'principais') {
         return carregarPrincipais();
       }
       const opcao = /^\d+$/.test(comando) ? Number(comando) : undefined;
-      if (opcao === exibidos.length + 1) return { mensagem: opcoes(!mostrandoOutros) };
-      if (opcao === exibidos.length + 2) {
-        return { mensagem: `${await link()}\n\n${opcoes(mostrandoOutros)}` };
+      const lista = visiveis();
+      if (temMais() && (opcao === lista.length + 1 || comando === 'mostrar mais')) {
+        expandido = true;
+        return { mensagem: opcoes(true) };
       }
-      if (comando === 'outros') return { mensagem: opcoes(true) };
-      const escolhido = exibidos[opcao - 1];
-      if (!escolhido) return { mensagem: `Escolha um número da lista.\n\n${opcoes(mostrandoOutros)}` };
+      if (opcao === lista.length + (temMais() ? 2 : 1)) {
+        return { mensagem: `${await link()}\n\n${opcoes()}` };
+      }
+      const escolhido = lista[opcao - 1];
+      if (!escolhido) return { mensagem: `Escolha um número da lista.\n\n${opcoes()}` };
       const atualizado = { ...pedido, pendente: escolhido.material };
       salvar(atualizado);
       pedido = atualizado;
@@ -130,6 +144,7 @@ function novaSolicitacao(api, link, { salvo, salvar, remover }) {
     }
     if (comando === 'adicionar' && pedido.itens.length < 20 && !pedido.aguardandoConfirmacao) {
       etapa = 'material';
+      expandido = false;
       return materiais.length ? { mensagem: opcoes() } : carregarPrincipais();
     }
     if (comando !== 'confirmar') return { mensagem: 'Revise o pedido e responda *Confirmar* ou *Cancelar*.' };
@@ -161,6 +176,7 @@ function novaSolicitacao(api, link, { salvo, salvar, remover }) {
     const lista = await listarMateriais(api);
     if (!lista) return { mensagem: 'Estoque indisponível. Responda *Principais* para tentar novamente.' };
     materiais = lista;
+    expandido = false;
     return { mensagem: opcoes() };
   }
 }

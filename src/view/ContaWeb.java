@@ -49,6 +49,7 @@ final class ContaWeb {
             Map.entry("/api/cadastro", "POST"), Map.entry("/api/sair", "POST"),
             Map.entry("/api/estoque", "GET, POST"), Map.entry("/api/solicitacoes", "GET, POST"),
             Map.entry("/api/solicitacoes/detalhe", "GET"), Map.entry("/api/solicitacoes/aceite", "POST"),
+            Map.entry("/api/estoque/remover", "POST"), Map.entry("/api/solicitacoes/excluir", "POST"),
             Map.entry("/api/whatsapp", "POST"), Map.entry("/api/acesso-whatsapp", "POST"),
             Map.entry("/api/whatsapp/avisos", "GET, POST"));
     private final Map<String, List<String>> localidades;
@@ -257,6 +258,15 @@ final class ContaWeb {
             case "/api/solicitacoes" -> Map.of("id",
                     confirmarCarrinho(exigirPerfil(sessao, TipoConta.BENEFICIARIO), campos));
             case "/api/solicitacoes/aceite" -> registrarAceite(exigirPerfil(sessao, TipoConta.DOADOR), campos);
+            case "/api/estoque/remover" -> {
+                estoque.remover(exigirPerfil(sessao, TipoConta.DOADOR).email(), campos.getOrDefault("material", ""));
+                yield Map.of();
+            }
+            case "/api/solicitacoes/excluir" -> {
+                solicitacoes.excluir(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId(),
+                        idPedido(campos.getOrDefault("id", "")));
+                yield Map.of();
+            }
             case "/api/whatsapp" -> Map.of("code",
                     contas.gerarCodigoVinculo(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId()));
             case "/api/whatsapp/avisos" -> {

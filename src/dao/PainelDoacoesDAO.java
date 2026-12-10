@@ -46,6 +46,22 @@ public final class PainelDoacoesDAO {
         return Long.parseLong(sqlite.executar(inserir + resultado + "\nCOMMIT;"));
     }
 
+    public boolean excluir(long beneficiarioId, long solicitacaoId) throws IOException {
+        String sql = """
+                BEGIN IMMEDIATE;
+                CREATE TEMP TABLE pedido_excluido AS
+                SELECT id FROM solicitacoes
+                WHERE id = %d AND beneficiario_id = %d AND status = 'ABERTA'
+                  AND NOT EXISTS (SELECT 1 FROM aceites WHERE solicitacao_id = %d);
+                DELETE FROM itens_solicitacao WHERE solicitacao_id IN (SELECT id FROM pedido_excluido);
+                DELETE FROM solicitacoes_whatsapp WHERE solicitacao_id IN (SELECT id FROM pedido_excluido);
+                DELETE FROM solicitacoes WHERE id IN (SELECT id FROM pedido_excluido);
+                SELECT changes();
+                COMMIT;
+                """.formatted(solicitacaoId, beneficiarioId, solicitacaoId);
+        return "1".equals(sqlite.executar(sql));
+    }
+
     public List<MaterialDisponivelVO> totaisDisponiveis() throws IOException {
         String sql = """
                 SELECT hex(material), SUM(quantidade) AS total FROM estoque_doador

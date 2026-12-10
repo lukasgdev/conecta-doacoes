@@ -355,7 +355,7 @@ test('retoma o cadastro depois de inatividade e após reiniciar, gravando só na
     await bot.enviar(campo);
   }
   assert.equal(gravacoes.length, 0);
-  assert.equal(await bot.enviar('Confirmar'), 'Cadastro concluído!');
+  assert.match(await bot.enviar('Confirmar'), /^Cadastro concluído!\n\n1 — Ver catálogo\n2 — Minhas solicitações\n3 — Nova solicitação\n4 — Atualizar cadastro$/);
   assert.equal(gravacoes.length, 1);
   assert.equal(gravacoes[0].nome, 'Ana Souza');
   assert.equal(gravacoes[0].email, '');

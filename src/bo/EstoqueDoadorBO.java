@@ -29,4 +29,13 @@ public final class EstoqueDoadorBO {
             throw new ExcecaoEstoqueInvalido("Não foi possível adicionar essa quantidade ao estoque da conta.");
         }
     }
+
+    public void remover(String emailDoador, String material) throws IOException {
+        if (!MATERIAIS.contains(material)) {
+            throw new ExcecaoEstoqueInvalido("Selecione um material da lista.");
+        }
+        if (!estoque.remover(emailDoador, material)) {
+            throw new ExcecaoEstoqueInvalido("Esse material não está no seu estoque.");
+        }
+    }
 }

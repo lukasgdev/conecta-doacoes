@@ -43,7 +43,7 @@ Durante o cadastro pelo WhatsApp, o bot valida cada resposta antes de passar à 
 
 Se estiver aguardando um código de vínculo, use **Voltar** para retornar ao menu, **1** para cadastrar pelo WhatsApp ou **2** para abrir o cadastro no site.
 
-O menu inicial da conta vinculada oferece **Ver catálogo**, **Minhas solicitações**, **Nova solicitação** e **Atualizar cadastro**. O catálogo mostra no chat até cinco materiais com maior saldo e oferece **Ver catálogo no site** ou **Mais opções** para acessar as demais ações. Em **Nova solicitação**, os materiais, **Outros materiais** e **Abrir catálogo no site** têm números. Em qualquer etapa do pedido, envie **0**, **Voltar** ou **Menu** para retornar ao menu principal com o rascunho preservado. O histórico mostra o status dos pedidos da conta, inclusive os feitos pelo site. Novos pedidos começam como **Aguardando aceite**.
+O menu inicial da conta vinculada oferece **Ver catálogo**, **Minhas solicitações**, **Nova solicitação** e **Atualizar cadastro**. Ao concluir o cadastro pelo WhatsApp, o bot já mostra esse menu. O catálogo mostra no chat os materiais disponíveis e oferece **Ver catálogo no site** ou **Mais opções** para acessar as demais ações. Em **Nova solicitação**, os materiais e **Abrir catálogo no site** têm números. Nas duas listas, quando houver mais de 10 materiais, o bot exibe os 10 primeiros e a opção **Mostrar mais** para ver o restante. Em qualquer etapa do pedido, envie **0**, **Voltar** ou **Menu** para retornar ao menu principal com o rascunho preservado. O histórico mostra o status dos pedidos da conta, inclusive os feitos pelo site. Novos pedidos começam como **Aguardando aceite**.
 
 O túnel é público e temporário. O projeto espera pelo endereço por até quatro minutos em segundo plano e exibe o link assim que a verificação HTTPS passar. Se houver falha de conexão por QUIC, o projeto pode tentar novamente por HTTP/2 dentro do mesmo prazo. Se o endereço falhar na inicialização, o terminal informa a causa, o WhatsApp fica desligado e o site local continua disponível. Se o HTTPS cair depois de o bot iniciar, os links ficam temporariamente indisponíveis. Quem já tem um endereço HTTPS configurado pode informar `CONECTA_SITE_URL` antes de iniciar. O projeto verifica esse endereço pelo mesmo processo.
 
@@ -61,6 +61,15 @@ O cadastro pelo site exige um e-mail único. Na tela **Entrar**, informe o e-mai
 - **Beneficiário.** O **Catálogo** soma as quantidades disponíveis de todos os doadores. Adicione os materiais ao **Carrinho**, ajuste as quantidades e confirme o pedido. A confirmação não reserva nem desconta unidades.
 
 O **Estoque** mostra a data e a hora da última alteração de cada saldo. **Solicitações** mostra a data e a hora em que o pedido foi criado. As duas telas usam o horário de Fortaleza. O botão **Assumir** permite reservar todos os materiais de um pedido aberto ou escolher parte das quantidades ainda disponíveis. Se o estoque do doador for insuficiente, o site pede confirmação antes de fazer a reserva.
+
+### Excluir materiais e solicitações
+
+O back-end oferece duas exclusões. As duas usam `POST` com o campo `token` do formulário, como as demais rotas da API.
+
+- **`POST /api/estoque/remover`**: o doador logado envia `material` para remover esse material do próprio estoque.
+- **`POST /api/solicitacoes/excluir`**: o beneficiário logado envia `id` para excluir a própria solicitação. Só é possível excluir pedidos com status **Aguardando aceite** e sem nenhum aceite de doador.
+
+Em caso de erro, as rotas respondem `400` com a mensagem em `error`.
 
 ### Testar os avisos de aceite
 
@@ -97,6 +106,6 @@ Para rodar os testes de cadastro, catálogo, pedidos e perfil, execute na raiz d
 .\iniciar.cmd testar
 ```
 
-O teste Java usa um SQLite temporário. Os testes do chat simulam as mensagens sem abrir uma sessão do WhatsApp.
+Os testes unitários usam JUnit 5 (`lib/junit-platform-console-standalone-1.11.4.jar`) e ficam em `test/bo` e `test/dao`. Eles cobrem as regras de `ContaBO`, `EstoqueDoadorBO` e `SolicitacaoBO` e os métodos de `ContaSqliteDAO`, `EstoqueDoadorDAO` e `PainelDoacoesDAO`, cada teste com um SQLite temporário próprio. Os testes em `test/` testam o site e o bot de ponta a ponta. Os testes do chat simulam as mensagens sem abrir uma sessão do WhatsApp.
 
 Para verificar o fluxo pela interface, abra duas sessões de navegador, uma para cada perfil. Adicione um material ao estoque do doador e confira a quantidade no catálogo do beneficiário. Confirme um pedido pelo carrinho e abra **Solicitações** na sessão do doador para conferir o solicitante e os itens.

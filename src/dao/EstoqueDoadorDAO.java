@@ -27,6 +27,16 @@ public final class EstoqueDoadorDAO {
         return "1".equals(sqlite.executar(sql));
     }
 
+    public boolean remover(String emailDoador, String material) throws IOException {
+        String sql = """
+                DELETE FROM estoque_doador
+                WHERE material = %s
+                  AND doador_id = (SELECT id FROM contas WHERE tipo = 'DOADOR' AND email = %s);
+                SELECT changes();
+                """.formatted(AdaptadorSqlite.literalTexto(material), AdaptadorSqlite.literalTexto(emailDoador));
+        return "1".equals(sqlite.executar(sql));
+    }
+
     public List<ItemEstoqueVO> listar(String emailDoador) throws IOException {
         String sql = """
                 SELECT hex(estoque.material), estoque.quantidade, estoque.atualizado_em

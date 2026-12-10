@@ -48,7 +48,10 @@ if errorlevel 1 exit /b 1
 exit /b %errorlevel%
 
 :testar
-"%binJdk%javac.exe" -encoding UTF-8 -d "%saida%" %fontes% test\CadastroWhatsAppTeste.java test\TunelSiteTeste.java test\AcessoWhatsAppTeste.java test\AceiteWebTeste.java
+set "junit=lib\junit-platform-console-standalone-1.11.4.jar"
+"%binJdk%javac.exe" -encoding UTF-8 -d "%saida%" -cp "%junit%" %fontes% test\CadastroWhatsAppTeste.java test\TunelSiteTeste.java test\AcessoWhatsAppTeste.java test\AceiteWebTeste.java test\bo\*.java test\dao\*.java
+if errorlevel 1 exit /b 1
+"%binJdk%java.exe" -jar "%junit%" execute --class-path "%saida%" --select-package bo --select-package dao --include-classname ".*Teste" --details tree --disable-banner
 if errorlevel 1 exit /b 1
 "%binJdk%java.exe" -cp "%saida%" view.CadastroWhatsAppTeste
 if errorlevel 1 exit /b 1
