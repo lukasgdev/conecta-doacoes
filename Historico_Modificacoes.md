@@ -54,7 +54,7 @@
 
 * Tratou avisos de `use client` e removeu a diretiva dos componentes locais no front-end (2026-12-10). [Commit `90abbb2`](https://github.com/lukasgdev/conecta-doacoes/commit/90abbb2263a4e53e0989e633585e7966cfafb07a)
 
-* Adicionou a tela **Minhas solicitações** e o botão **Remover** no estoque no front-end (2026-12-10). [Commit `a3d8ce8`](https://github.com/lukasgdev/conecta-doacoes/commit/a3d8ce80cbba6828b569e0a96f2d1099965f66e5)
+* Adicionou a tela **Minhas solicitações** e o botão **Remover** no estoque no front-end (2026-12-10). [Commit `252a347`](https://github.com/lukasgdev/conecta-doacoes/commit/252a3472d7b975158f9873fa53abc0e7fb6b819d)
 
 ## Lukas Gomes da Silva
 
