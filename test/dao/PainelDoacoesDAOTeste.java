@@ -36,7 +36,7 @@ public class PainelDoacoesDAOTeste {
     }
 
     private long criarConta(TipoConta tipo, String email, String telefone) throws IOException {
-        contas.inserir(new Conta(tipo, "Pessoa Teste", email, telefone, "Rua A", "10", "", "Centro",
+        contas.inserir(Conta.criar(0, tipo, "Pessoa Teste", email, telefone, "Rua A", "10", "", "Centro",
                 "57000-000", "Maceió", "AL", "hash"));
         return contas.buscarPorEmail(tipo, email).get().id();
     }

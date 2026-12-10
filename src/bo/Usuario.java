@@ -11,6 +11,10 @@ public abstract class Usuario {
         this.telefone = telefone;
     }
 
+    public abstract TipoConta tipo();
+
+    public abstract String areaInicial();
+
     public String nomeCompleto() {
         return nomeCompleto;
     }

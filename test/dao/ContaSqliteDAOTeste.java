@@ -1,6 +1,7 @@
 package dao;
 
 import bo.Conta;
+import bo.Doador;
 import bo.TipoConta;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ContaSqliteDAOTeste {
@@ -27,7 +29,7 @@ public class ContaSqliteDAOTeste {
     }
 
     private Conta novaConta(TipoConta tipo, String nome, String email, String telefone) {
-        return new Conta(tipo, nome, email, telefone, "Rua A", "10", "", "Centro", "57000-000",
+        return Conta.criar(0, tipo, nome, email, telefone, "Rua A", "10", "", "Centro", "57000-000",
                 "Maceió", "AL", "hash");
     }
 
@@ -38,6 +40,7 @@ public class ContaSqliteDAOTeste {
         Optional<Conta> encontrada = dao.buscarPorEmail(TipoConta.DOADOR, "ana@example.com");
 
         assertTrue(encontrada.isPresent());
+        assertInstanceOf(Doador.class, encontrada.get());
         assertEquals("Ana Souza", encontrada.get().nomeCompleto());
         assertEquals(TipoConta.DOADOR, encontrada.get().tipo());
     }
@@ -96,7 +99,7 @@ public class ContaSqliteDAOTeste {
         dao.inserirPeloWhatsApp(novaConta(TipoConta.BENEFICIARIO, "Davi Costa", null, "+5582999990005"),
                 conversa, false);
         Conta atual = dao.buscarPelaConversa(conversa).get().conta();
-        Conta alterada = new Conta(atual.id(), TipoConta.BENEFICIARIO, "Davi Costa Silva", null, atual.telefone(),
+        Conta alterada = Conta.criar(atual.id(), TipoConta.BENEFICIARIO, "Davi Costa Silva", null, atual.telefone(),
                 "Rua B", "20", "", "Farol", "57000-000", "Maceió", "AL", "");
 
         assertTrue(dao.atualizarPerfilWhatsApp(conversa, alterada, null));

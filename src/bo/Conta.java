@@ -1,8 +1,7 @@
 package bo;
 
-public final class Conta extends Usuario {
+public abstract class Conta extends Usuario {
     private final long id;
-    private final TipoConta tipo;
     private final String logradouro;
     private final String numero;
     private final String complemento;
@@ -12,29 +11,10 @@ public final class Conta extends Usuario {
     private final String estado;
     private final String hashSenha;
 
-    public Conta(
-            TipoConta tipo,
-            String nomeCompleto,
-            String email,
-            String telefone,
-            String logradouro,
-            String numero,
-            String complemento,
-            String bairro,
-            String cep,
-            String municipio,
-            String estado,
-            String hashSenha) {
-        this(0, tipo, nomeCompleto, email, telefone, logradouro, numero, complemento, bairro, cep, municipio,
-                estado, hashSenha);
-    }
-
-    public Conta(long id, TipoConta tipo, String nomeCompleto, String email, String telefone, String logradouro,
-                 String numero, String complemento, String bairro, String cep, String municipio, String estado,
-                 String hashSenha) {
+    protected Conta(long id, String nomeCompleto, String email, String telefone, String logradouro, String numero,
+                    String complemento, String bairro, String cep, String municipio, String estado, String hashSenha) {
         super(nomeCompleto, email, telefone);
         this.id = id;
-        this.tipo = tipo;
         this.logradouro = logradouro;
         this.numero = numero;
         this.complemento = complemento;
@@ -45,12 +25,19 @@ public final class Conta extends Usuario {
         this.hashSenha = hashSenha;
     }
 
-    public long id() {
-        return id;
+    public static Conta criar(long id, TipoConta tipo, String nomeCompleto, String email, String telefone,
+                              String logradouro, String numero, String complemento, String bairro, String cep,
+                              String municipio, String estado, String hashSenha) {
+        if (tipo == TipoConta.DOADOR) {
+            return new Doador(id, nomeCompleto, email, telefone, logradouro, numero, complemento, bairro, cep,
+                    municipio, estado, hashSenha);
+        }
+        return new Beneficiario(id, nomeCompleto, email, telefone, logradouro, numero, complemento, bairro, cep,
+                municipio, estado, hashSenha);
     }
 
-    public TipoConta tipo() {
-        return tipo;
+    public long id() {
+        return id;
     }
 
     public String logradouro() {

@@ -711,7 +711,8 @@ final class ContaWeb {
         sessoes.values().removeIf(sessao -> !sessao.expiraEm().isAfter(agora));
         String identificador = UUID.randomUUID().toString();
         Sessao sessao = new Sessao(autenticada.id(), autenticada.email(), autenticada.nomeCompleto(),
-                autenticada.tipo(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao(), new HashMap<>(), new HashMap<>());
+                autenticada.tipo(), autenticada.areaInicial(), agora.plusSeconds(DURACAO_SESSAO), new Solicitacao(),
+                new HashMap<>(), new HashMap<>());
         sessoes.put(identificador, sessao);
         definirCookie(requisicao, "sessao", identificador, DURACAO_SESSAO, seguro);
         return sessao;
@@ -796,13 +797,9 @@ final class ContaWeb {
         return Files.readString(Path.of("src", "view", nome), StandardCharsets.UTF_8);
     }
 
-    private record Sessao(long contaId, String email, String nomeCompleto, TipoConta tipo, Instant expiraEm,
-                          Solicitacao rascunho, Map<String, Long> confirmacoes,
-                          Map<String, AceiteConfirmado> aceitesConfirmados) {
-        private String area() {
-            return tipo == TipoConta.DOADOR ? "/area-doador" : "/area-beneficiario";
-        }
-    }
+    private record Sessao(long contaId, String email, String nomeCompleto, TipoConta tipo, String area,
+                          Instant expiraEm, Solicitacao rascunho, Map<String, Long> confirmacoes,
+                          Map<String, AceiteConfirmado> aceitesConfirmados) {}
 
     private record AceiteConfirmado(Map<String, String> dados, AceiteVO.Resultado resultado) {}
 

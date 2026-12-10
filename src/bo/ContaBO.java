@@ -256,7 +256,7 @@ public final class ContaBO {
         String numeroNormalizado = numero.equalsIgnoreCase("SN") || numero.equalsIgnoreCase("S/N") ? "S/N" : numero;
         String cepFormatado = cepDigitos.substring(0, 5) + "-" + cepDigitos.substring(5);
 
-        return new Conta(
+        return Conta.criar(
                 id,
                 tipo,
                 nome,

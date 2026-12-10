@@ -181,7 +181,7 @@ public final class ContaSqliteDAO implements ContaDAO {
     }
 
     private Conta lerConta(TipoConta tipo, String[] campos) {
-        return new Conta(
+        return Conta.criar(
                 Long.parseLong(campos[0]),
                 tipo,
                 AdaptadorSqlite.decodificarTexto(campos[1]),

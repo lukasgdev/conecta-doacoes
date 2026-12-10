@@ -26,7 +26,7 @@ public class EstoqueDoadorDAOTeste {
     @BeforeEach
     public void prepararBanco() throws IOException {
         AdaptadorSqlite sqlite = BancoLocal.abrir(pasta);
-        new ContaSqliteDAO(sqlite).inserir(new Conta(TipoConta.DOADOR, "Elias Rocha", EMAIL_DOADOR,
+        new ContaSqliteDAO(sqlite).inserir(Conta.criar(0, TipoConta.DOADOR, "Elias Rocha", EMAIL_DOADOR,
                 "+5582999990010", "Rua A", "10", "", "Centro", "57000-000", "Maceió", "AL", "hash"));
         dao = new EstoqueDoadorDAO(sqlite);
     }
