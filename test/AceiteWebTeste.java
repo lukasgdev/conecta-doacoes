@@ -46,6 +46,8 @@ public final class AceiteWebTeste {
     private static final String AVISOS = "/api/whatsapp/avisos";
     private static final String MINHAS = "/api/minhas-solicitacoes";
     private static final String EXCLUIR = PEDIDOS + "/excluir";
+    private static final String DOACOES = "/api/minhas-doacoes";
+    private static final String DECISAO = "/api/aceites/decisao";
 
     public static void main(String[] argumentos) throws Exception {
         var pasta = Files.createTempDirectory("aceite-web-");
@@ -183,6 +185,53 @@ public final class AceiteWebTeste {
             exige(!beneficiaria.get(MINHAS, 200).contains("\"id\":" + livre), "Pedido excluído sai da lista");
             beneficiaria.post(EXCLUIR, "id=" + livre, 400);
 
+            // Acompanhamento das doações e confirmação de entrega pelos dois lados.
+            visitante.get(DOACOES, 401);
+            beneficiaria.get(DOACOES, 403);
+            String doacoes = doador.get(DOACOES, 200);
+            long aceiteTotal = dao.listarPorSolicitacao(total).get(0).id();
+            exige(doacoes.contains("\"id\":" + aceiteTotal) && doacoes.contains("\"telefone\":\"+5582999990001\"")
+                    && doacoes.contains("\"minhaDecisao\":\"PENDENTE\""), "Doador vê a doação e o contato do beneficiário");
+            exige(beneficiaria.get(MINHAS, 200).contains("\"telefone\":\"+5582999990002\""),
+                    "Beneficiário vê o contato do doador dentro do pedido");
+            outro.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 400);
+            doador.post(DECISAO, "id=" + aceiteTotal + "&decisao=PENDENTE", 400);
+            visitante.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 403);
+            doador.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 200);
+            exige(doador.get(DOACOES, 200).contains("\"status\":\"RESERVADO\""), "Uma confirmação só não conclui a entrega");
+            beneficiaria.post(DECISAO, "id=" + aceiteTotal + "&decisao=ENTREGUE", 200);
+            exige(dao.buscarEstadoSolicitacao(total).orElseThrow().status() == StatusSolicitacao.ENTREGUE,
+                    "Pedido entregue quando os dois confirmam");
+            exige(doador.get(DOACOES, 200).contains("\"status\":\"ENTREGUE\""), "Doação aparece como entregue");
+            var concluida = bo.acompanharDoacoes(contaDoador.id()).stream()
+                    .filter(item -> item.aceite().id() == aceiteTotal).findFirst().orElseThrow();
+            exige(concluida.contraparte().telefone().isEmpty() && concluida.contraparte().email().isEmpty()
+                    && !concluida.contraparte().nome().isEmpty(), "Contato some depois que a doação termina");
+            beneficiaria.post(DECISAO, "id=" + aceiteTotal + "&decisao=CANCELADO", 400);
+
+            // Cancelamento devolve ao estoque só o que saiu dele.
+            doador.post("/api/estoque", "material=Caderno&quantidade=5", 200);
+            long devolucao = publicar(painel, beneficiario.id(), 2);
+            String antes = doador.get("/api/estoque", 200);
+            exige(doador.post(ACEITE, tentativa(devolucao, "TOTAL"), 200).contains("\"situacao\":\"CONFIRMADO\""),
+                    "Aceite para testar o cancelamento");
+            long aceiteCancelado = dao.listarPorSolicitacao(devolucao).get(0).id();
+            doador.post(DECISAO, "id=" + aceiteCancelado + "&decisao=CANCELADO", 200);
+            exige(!doador.get("/api/estoque", 200).equals(antes), "Um pedido de cancelamento ainda não devolve o estoque");
+            beneficiaria.post(DECISAO, "id=" + aceiteCancelado + "&decisao=CANCELADO", 200);
+            exige(quantidadeCaderno(doador.get("/api/estoque", 200)) == quantidadeCaderno(antes),
+                    "Cancelamento devolve as unidades ao estoque do doador");
+            exige(dao.buscarEstadoSolicitacao(devolucao).orElseThrow().status() == StatusSolicitacao.ABERTA,
+                    "Pedido volta a ficar aberto");
+            exige(doador.get(PEDIDOS, 200).contains("\"id\":\"" + devolucao + "\""), "Pedido volta para a lista dos doadores");
+
+            long aceiteSemEstoque = dao.listarPorSolicitacao(semEstoque).get(0).id();
+            int cadernosAntes = quantidadeCaderno(doador.get("/api/estoque", 200));
+            doador.post(DECISAO, "id=" + aceiteSemEstoque + "&decisao=CANCELADO", 200);
+            beneficiaria.post(DECISAO, "id=" + aceiteSemEstoque + "&decisao=CANCELADO", 200);
+            exige(quantidadeCaderno(doador.get("/api/estoque", 200)) == cadernosAntes + 4,
+                    "Aceite sem estoque suficiente devolve só as 4 unidades que tinham saído");
+
             doador.post("/api/estoque", "material=R%C3%A9gua&quantidade=2", 200);
             beneficiaria.post("/api/estoque/remover", "material=R%C3%A9gua", 403);
             doador.post("/api/estoque/remover", "material=R%C3%A9gua", 200);
@@ -243,6 +292,15 @@ public final class AceiteWebTeste {
 
     private static String tentativa(long pedido, String tipo) {
         return "id=" + pedido + "&tipo=" + tipo + "&tentativa=" + UUID.randomUUID();
+    }
+
+    private static int quantidadeCaderno(String estoque) {
+        for (String objeto : estoque.split("[{}]")) {
+            if (!objeto.contains("\"Caderno\"")) continue;
+            var quantidade = Pattern.compile("\"quantity\":([0-9]+)").matcher(objeto);
+            if (quantidade.find()) return Integer.parseInt(quantidade.group(1));
+        }
+        return 0;
     }
 
     private static void exige(boolean condicao, String cenario) {

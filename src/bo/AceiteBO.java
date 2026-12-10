@@ -181,6 +181,33 @@ public final class AceiteBO {
         return dao.listarPorDoador(doadorId);
     }
 
+    /** Doações do doador; o contato do beneficiário só aparece enquanto a entrega está em andamento. */
+    public List<AceiteVO.Acompanhamento> acompanharDoacoes(long doadorId) throws IOException {
+        return protegerContatos(dao.acompanharComoDoador(doadorId));
+    }
+
+    /** Aceites recebidos pelo beneficiário; o contato do doador só aparece enquanto a entrega está em andamento. */
+    public List<AceiteVO.Acompanhamento> acompanharRecebidos(long beneficiarioId) throws IOException {
+        return protegerContatos(dao.acompanharComoBeneficiario(beneficiarioId));
+    }
+
+    /** Registra a decisão de um dos lados; o aceite só muda de situação quando os dois concordam. */
+    public void decidirEntrega(long aceiteId, long contaId, boolean ehDoador, ConfirmacaoAceite decisao)
+            throws IOException {
+        if (decisao == ConfirmacaoAceite.PENDENTE) {
+            throw new IllegalArgumentException("Escolha confirmar a entrega ou cancelar.");
+        }
+        if (!dao.registrarConfirmacao(aceiteId, contaId, ehDoador, decisao)) {
+            throw new IllegalStateException("Esta doação não está mais em andamento.");
+        }
+    }
+
+    private static List<AceiteVO.Acompanhamento> protegerContatos(List<AceiteVO.Acompanhamento> lista) {
+        return lista.stream().map(item -> item.aceite().status() == StatusAceite.RESERVADO ? item
+                : new AceiteVO.Acompanhamento(item.aceite(),
+                        new AceiteVO.Contato(item.contraparte().nome(), "", ""))).toList();
+    }
+
     private List<AceiteVO.ItemFaltante> verificarFaltaEstoque(long doadorId, List<ItemSolicitacao> itens)
             throws IOException {
         Map<String, Integer> estoque = dao.buscarEstoqueDoador(doadorId);

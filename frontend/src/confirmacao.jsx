@@ -4,7 +4,7 @@ import { Dialog } from "radix-ui";
 import { Botao } from "./components/ui/button";
 import { mensagemDeErro } from "./api";
 
-export default function ConfirmarRemocao({ rotulo, acao, titulo, descricao, textoConfirmar, confirmar }) {
+export default function ConfirmarRemocao({ rotulo, acao, titulo, descricao, textoConfirmar, confirmar, icone: Icone = Trash2, destrutiva = true, textoVoltar = "Cancelar" }) {
   const [aberto, definirAberto] = useState(false);
   const [erro, definirErro] = useState("");
   const [processando, definirProcessando] = useState(false);
@@ -31,7 +31,7 @@ export default function ConfirmarRemocao({ rotulo, acao, titulo, descricao, text
 
   return <Dialog.Root open={aberto} onOpenChange={alterarAbertura}>
     <Dialog.Trigger asChild>
-      <Botao variant="outline" size="sm" className="order-remove" aria-label={rotulo}><Trash2 size={17} /> {acao}</Botao>
+      <Botao variant="outline" size="sm" className={destrutiva ? "order-remove" : undefined} aria-label={rotulo}><Icone size={17} /> {acao}</Botao>
     </Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="order-dialog-overlay" />
@@ -42,8 +42,8 @@ export default function ConfirmarRemocao({ rotulo, acao, titulo, descricao, text
         </div>
         {erro && <p className="notice notice-error" role="alert">{erro}</p>}
         <div className="accept-order-actions">
-          <Dialog.Close asChild><Botao type="button" variant="outline" disabled={processando}>Cancelar</Botao></Dialog.Close>
-          <Botao type="button" className="order-remove-confirm" disabled={processando} onClick={enviar}>
+          <Dialog.Close asChild><Botao type="button" variant="outline" disabled={processando}>{textoVoltar}</Botao></Dialog.Close>
+          <Botao type="button" className={destrutiva ? "order-remove-confirm" : undefined} disabled={processando} onClick={enviar}>
             {processando ? "Aguarde…" : textoConfirmar}
           </Botao>
         </div>

@@ -2,6 +2,7 @@ package view;
 
 import bo.ExcecaoCadastroInvalido;
 import bo.AceiteBO;
+import bo.ConfirmacaoAceite;
 import bo.AvisoWhatsAppBO;
 import bo.ExcecaoAvisoWhatsApp;
 import bo.ContaBO;
@@ -51,7 +52,8 @@ final class ContaWeb {
             Map.entry("/api/estoque", "GET, POST"), Map.entry("/api/solicitacoes", "GET, POST"),
             Map.entry("/api/solicitacoes/detalhe", "GET"), Map.entry("/api/solicitacoes/aceite", "POST"),
             Map.entry("/api/estoque/remover", "POST"), Map.entry("/api/solicitacoes/excluir", "POST"),
-            Map.entry("/api/minhas-solicitacoes", "GET"),
+            Map.entry("/api/minhas-solicitacoes", "GET"), Map.entry("/api/minhas-doacoes", "GET"),
+            Map.entry("/api/aceites/decisao", "POST"),
             Map.entry("/api/whatsapp", "POST"), Map.entry("/api/acesso-whatsapp", "POST"),
             Map.entry("/api/whatsapp/avisos", "GET, POST"));
     private final Map<String, List<String>> localidades;
@@ -145,7 +147,7 @@ final class ContaWeb {
             case "/" -> entrada;
             case "/solicitacao" -> sessao != null && sessao.tipo() == TipoConta.BENEFICIARIO ? "/carrinho" : entrada;
             case "/entrar", "/cadastro" -> sessao == null ? caminho : entrada;
-            case "/area-doador", "/solicitacoes" -> sessao != null && sessao.tipo() == TipoConta.DOADOR ? caminho : entrada;
+            case "/area-doador", "/solicitacoes", "/minhas-doacoes" -> sessao != null && sessao.tipo() == TipoConta.DOADOR ? caminho : entrada;
             case "/area-beneficiario", "/carrinho", "/minhas-solicitacoes" -> sessao != null && sessao.tipo() == TipoConta.BENEFICIARIO ? caminho : entrada;
             default -> null;
         };
@@ -222,12 +224,19 @@ final class ContaWeb {
                     detalharPedido(exigirPerfil(sessao, TipoConta.DOADOR), requisicao.getRequestURI().getRawQuery());
             case "/api/whatsapp/avisos" -> preferenciaAvisos(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId());
             case "/api/minhas-solicitacoes" -> minhasSolicitacoes(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId());
+            case "/api/minhas-doacoes" -> aceites.acompanharDoacoes(exigirPerfil(sessao, TipoConta.DOADOR).contaId())
+                    .stream().map(item -> aceiteFrontend(item, true)).toList();
             default -> throw new FalhaFrontend(404, "Operação inexistente.");
         };
         FrontendWeb.responder(requisicao, 200, dados);
     }
 
     private List<Map<String, Object>> minhasSolicitacoes(long beneficiarioId) throws IOException {
+        Map<Long, List<Map<String, Object>>> aceitesPorPedido = new HashMap<>();
+        for (AceiteVO.Acompanhamento item : aceites.acompanharRecebidos(beneficiarioId)) {
+            aceitesPorPedido.computeIfAbsent(item.aceite().solicitacaoId(), id -> new ArrayList<>())
+                    .add(aceiteFrontend(item, false));
+        }
         List<Map<String, Object>> lista = new ArrayList<>();
         for (SolicitacaoResumoVO pedido : solicitacoes.listar(beneficiarioId)) {
             List<Map<String, Object>> itens = new ArrayList<>();
@@ -235,9 +244,23 @@ final class ContaWeb {
                 itens.add(Map.of("material", item.material(), "quantidade", item.quantidade()));
             }
             lista.add(Map.of("id", pedido.id(), "status", pedido.status(), "podeExcluir", pedido.podeExcluir(),
-                    "createdAt", pedido.criadoEm(), "itens", itens));
+                    "createdAt", pedido.criadoEm(), "itens", itens,
+                    "aceites", aceitesPorPedido.getOrDefault(pedido.id(), List.of())));
         }
         return lista;
+    }
+
+    private static Map<String, Object> aceiteFrontend(AceiteVO.Acompanhamento item, boolean vistoPeloDoador) {
+        AceiteVO aceite = item.aceite();
+        AceiteVO.Contato contato = item.contraparte();
+        String criadoEm = aceite.criadoEm().contains("T") ? aceite.criadoEm() : aceite.criadoEm().replace(' ', 'T') + "Z";
+        return Map.of("id", aceite.id(), "pedido", aceite.solicitacaoId(), "tipo", aceite.tipo().name(),
+                "status", aceite.status().name(), "createdAt", criadoEm,
+                "minhaDecisao", (vistoPeloDoador ? aceite.confirmacaoDoador() : aceite.confirmacaoBeneficiario()).name(),
+                "outraDecisao", (vistoPeloDoador ? aceite.confirmacaoBeneficiario() : aceite.confirmacaoDoador()).name(),
+                "itens", aceite.itens().stream()
+                        .map(i -> Map.of("material", i.material(), "quantidade", i.quantidade())).toList(),
+                "contato", Map.of("nome", contato.nome(), "telefone", contato.telefone(), "email", contato.email()));
     }
 
     private void gravarFrontend(HttpExchange requisicao, String caminho, Sessao sessao, Map<String, String> campos)
@@ -279,6 +302,17 @@ final class ContaWeb {
             case "/api/solicitacoes/excluir" -> {
                 solicitacoes.excluir(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId(),
                         idPedido(campos.getOrDefault("id", "")));
+                yield Map.of();
+            }
+            case "/api/aceites/decisao" -> {
+                if (sessao == null) throw new FalhaFrontend(401, "Sua sessão expirou. Entre novamente.");
+                ConfirmacaoAceite decisao = switch (campos.getOrDefault("decisao", "")) {
+                    case "ENTREGUE" -> ConfirmacaoAceite.ENTREGUE;
+                    case "CANCELADO" -> ConfirmacaoAceite.CANCELADO;
+                    default -> throw new FalhaFrontend(400, "Escolha confirmar a entrega ou cancelar.");
+                };
+                aceites.decidirEntrega(idPedido(campos.getOrDefault("id", "")), sessao.contaId(),
+                        sessao.tipo() == TipoConta.DOADOR, decisao);
                 yield Map.of();
             }
             case "/api/whatsapp" -> Map.of("code",

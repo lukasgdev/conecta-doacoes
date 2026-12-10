@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AnimatePresence, domAnimation, LazyMotion, MotionConfig, m, useReducedMotion } from "framer-motion";
 import {
-  ArrowLeft, BookOpen, CheckCircle2, ClipboardList, HandHeart,
+  ArrowLeft, BookOpen, CheckCircle2, ClipboardList, Gift, HandHeart, PackageCheck, Phone, XCircle,
   ArrowRight, ShoppingBag, Eye, EyeOff, LockKeyhole, LogOut, Mail, MessageCircle, Minus, Package, Plus, Search, Trash2, UserRound,
 } from "lucide-react";
 import { Dialog } from "radix-ui";
@@ -30,7 +30,8 @@ const formatoHoraPedido = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short",
 const navegacaoBeneficiario = [["/area-beneficiario", "Catálogo", BookOpen], ["/carrinho", "Carrinho", ShoppingBag],
   ["/minhas-solicitacoes", "Minhas solicitações", ClipboardList]];
 const situacoesPedido = { "Aguardando aceite": "aguardando", "Cancelada": "cancelada" };
-const navegacaoDoador = [["/area-doador", "Estoque", Package], ["/solicitacoes", "Solicitações", ClipboardList]];
+const navegacaoDoador = [["/area-doador", "Estoque", Package], ["/solicitacoes", "Solicitações", ClipboardList],
+  ["/minhas-doacoes", "Minhas doações", Gift]];
 
 function Escolha({ id, valor, aoAlterar, opcoes, textoIndicativo, desabilitado = false, posicao }) {
   return <Seletor value={valor} onValueChange={aoAlterar} disabled={desabilitado}>
@@ -330,7 +331,7 @@ function Solicitacoes({ pedidos, enviarAoServidor, recarregar }) {
   return <>
     <CabecalhoPagina titulo="Solicitações" descricao="Veja quais materiais ainda precisam de doação." arte={[coracoes, logo, lanterna]} />
     {resultado && <p className={"notice action-notice" + (confirmado ? "" : " notice-error")} role={confirmado ? "status" : "alert"}>
-      {confirmado ? "Aceite confirmado. Os materiais foram reservados." : resultado.mensagem}
+      {confirmado ? "Aceite confirmado. Os materiais foram reservados; acompanhe a entrega em Minhas doações." : resultado.mensagem}
     </p>}
     <Cartao className="surface orders-panel">
       <div className="panel-heading"><h2>Solicitações dos beneficiários</h2><span className="panel-count">{pedidos.length} {pedidos.length === 1 ? "solicitação" : "solicitações"}</span></div>
@@ -387,7 +388,99 @@ function MinhasSolicitacoes({ pedidos, enviarAoServidor, recarregar }) {
         </tbody>
       </table></div>
     </Cartao>
+    <ListaAceites titulo="Doações recebidas" aceites={pedidos.flatMap(pedido => pedido.aceites || [])} doador={false}
+      vazio="Quando um doador assumir um pedido seu, a doação aparece aqui com o contato dele."
+      enviarAoServidor={enviarAoServidor} recarregar={recarregar} />
   </>;
+}
+
+function MinhasDoacoes({ doacoes, enviarAoServidor, recarregar }) {
+  return <>
+    <CabecalhoPagina titulo="Minhas doações" descricao="Combine a entrega com o beneficiário e confirme quando ela acontecer." arte={[coracoes, logo, lanterna]} />
+    <ListaAceites titulo="Doações assumidas" aceites={doacoes} doador
+      vazio="Você ainda não assumiu nenhuma solicitação."
+      enviarAoServidor={enviarAoServidor} recarregar={recarregar} />
+  </>;
+}
+
+const rotulosAceite = {
+  RESERVADO: ["Em andamento", "aguardando"], ENTREGUE: ["Entregue", "entregue"], CANCELADO: ["Cancelada", "cancelada"],
+};
+
+function situacaoAceite(aceite, doador) {
+  const outro = doador ? "o beneficiário" : "o doador";
+  const Outro = doador ? "O beneficiário" : "O doador";
+  const { status, minhaDecisao: minha, outraDecisao: outra } = aceite;
+  if (status === "ENTREGUE") return "Entrega confirmada pelos dois lados.";
+  if (status === "CANCELADO") return doador ? "Doação cancelada. Os materiais voltaram para o seu estoque." : "Doação cancelada pelos dois lados.";
+  if (minha !== "PENDENTE" && outra !== "PENDENTE") return "Vocês marcaram respostas diferentes. Combinem e corrijam a sua resposta, se for o caso.";
+  if (minha === "ENTREGUE") return `Você confirmou a entrega. Aguardando ${outro} confirmar.`;
+  if (minha === "CANCELADO") return `Você pediu o cancelamento. Aguardando ${outro} confirmar.`;
+  if (outra === "ENTREGUE") return `${Outro} confirmou a entrega. Confirme se ela aconteceu.`;
+  if (outra === "CANCELADO") return `${Outro} pediu o cancelamento. Confirme se concorda.`;
+  return doador ? "Combine a entrega com o beneficiário pelo contato abaixo." : "Combine o recebimento com o doador pelo contato abaixo.";
+}
+
+function formatarTelefoneExibicao(telefone) {
+  const numero = telefone.replace(/\D/g, "");
+  const local = numero.startsWith("55") && numero.length > 11 ? numero.slice(2) : numero;
+  if (local.length < 10) return telefone;
+  const prefixo = local.length === 11 ? 7 : 6;
+  return `(${local.slice(0, 2)}) ${local.slice(2, prefixo)}-${local.slice(prefixo)}`;
+}
+
+function ListaAceites({ titulo, aceites, doador, vazio, enviarAoServidor, recarregar }) {
+  const [aviso, definirAviso] = useState("");
+  async function decidir(aceite, decisao) {
+    await enviarAoServidor("aceites/decisao", { id: aceite.id, decisao });
+    definirAviso(decisao === "ENTREGUE"
+      ? (doador ? `Entrega da doação #${aceite.id} confirmada por você.` : `Recebimento da doação #${aceite.id} confirmado por você.`)
+      : `Cancelamento da doação #${aceite.id} registrado por você.`);
+    recarregar();
+  }
+  return <Cartao className="surface donations-panel">
+    <div className="panel-heading"><h2>{titulo}</h2><span className="panel-count">{aceites.length} {aceites.length === 1 ? "doação" : "doações"}</span></div>
+    {aviso && <p className="notice" role="status"><CheckCircle2 size={20} /> {aviso}</p>}
+    {!aceites.length && <p className="orders-empty">{vazio}</p>}
+    {aceites.length > 0 && <ul className="donation-list">{aceites.map(aceite => {
+      const [rotulo, situacao] = rotulosAceite[aceite.status];
+      const { contato } = aceite;
+      const emAndamento = aceite.status === "RESERVADO";
+      return <li key={aceite.id} className="donation-card">
+        <div className="donation-head">
+          <strong>Doação #{aceite.id} · Pedido #{aceite.pedido}</strong>
+          <span className="order-status" data-situacao={situacao}>{rotulo}</span>
+        </div>
+        <p className="donation-meta">
+          {aceite.tipo === "TOTAL" ? "Pedido inteiro" : "Parte do pedido"} · <DataHoraPedido valor={aceite.createdAt} formatador={formatoDataPedido} />{" "}
+          <DataHoraPedido valor={aceite.createdAt} formatador={formatoHoraPedido} />
+        </p>
+        <p>{aceite.itens.map(item => `${item.material}: ${item.quantidade} un.`).join(" · ")}</p>
+        <div className="donation-contact">
+          <span><UserRound size={16} aria-hidden="true" /> {doador ? "Beneficiário" : "Doador"}: <strong>{contato.nome}</strong></span>
+          {contato.telefone && <a href={"https://wa.me/" + contato.telefone.replace(/\D/g, "")} target="_blank" rel="noreferrer">
+            <Phone size={16} aria-hidden="true" /> {formatarTelefoneExibicao(contato.telefone)}</a>}
+          {contato.email && <a href={"mailto:" + contato.email}><Mail size={16} aria-hidden="true" /> {contato.email}</a>}
+        </div>
+        <p className="donation-state">{situacaoAceite(aceite, doador)}</p>
+        {emAndamento && <div className="accept-order-actions donation-actions">
+          {aceite.minhaDecisao !== "CANCELADO" && <ConfirmarRemocao rotulo={"Cancelar doação " + aceite.id} acao="Cancelar doação" icone={XCircle} textoVoltar="Voltar"
+            titulo={`Cancelar doação #${aceite.id}`}
+            descricao={doador
+              ? "Quando o beneficiário também confirmar, os materiais voltam para o seu estoque e o pedido volta a aparecer para outros doadores."
+              : "Quando o doador também confirmar, os materiais voltam a ficar disponíveis no seu pedido para outros doadores."}
+            textoConfirmar="Cancelar doação" confirmar={() => decidir(aceite, "CANCELADO")} />}
+          {aceite.minhaDecisao !== "ENTREGUE" && <ConfirmarRemocao rotulo={(doador ? "Confirmar entrega da doação " : "Confirmar recebimento da doação ") + aceite.id}
+            acao={doador ? "Confirmar entrega" : "Confirmar recebimento"} icone={PackageCheck} destrutiva={false} textoVoltar="Voltar"
+            titulo={doador ? `Confirmar entrega da doação #${aceite.id}` : `Confirmar recebimento da doação #${aceite.id}`}
+            descricao={doador
+              ? "Confirme somente depois de entregar os materiais. A doação é concluída quando o beneficiário também confirmar."
+              : "Confirme somente depois de receber os materiais. A doação é concluída quando o doador também confirmar."}
+            textoConfirmar={doador ? "Confirmar entrega" : "Confirmar recebimento"} confirmar={() => decidir(aceite, "ENTREGUE")} />}
+        </div>}
+      </li>;
+    })}</ul>}
+  </Cartao>;
 }
 
 function CampoTexto({ id, nome, rotulo, opcional = false, ...propriedades }) {
@@ -751,6 +844,7 @@ function Aplicacao() {
     : pagina === "/cadastro" ? pagina : "/entrar";
   const recurso = usuario && ({
     "/area-doador": "estoque", "/solicitacoes": "solicitacoes", "/minhas-solicitacoes": "minhas-solicitacoes",
+    "/minhas-doacoes": "minhas-doacoes",
   }[paginaAtiva] || "catalogo");
   const dadosAtuais = dados?.recurso === recurso ? dados.items : null;
   const carrinho = rascunho.items;
@@ -960,6 +1054,8 @@ function Aplicacao() {
                 {paginaAtiva === "/solicitacoes" && <Solicitacoes pedidos={dadosAtuais}
                   enviarAoServidor={enviarAoServidor} recarregar={recarregar} />}
                 {paginaAtiva === "/minhas-solicitacoes" && <MinhasSolicitacoes pedidos={dadosAtuais}
+                  enviarAoServidor={enviarAoServidor} recarregar={recarregar} />}
+                {paginaAtiva === "/minhas-doacoes" && <MinhasDoacoes doacoes={dadosAtuais}
                   enviarAoServidor={enviarAoServidor} recarregar={recarregar} />}
               </>}
               {!usuario && <TelaAcesso cadastro={paginaAtiva === "/cadastro"} navegar={navegar} entrar={entrar} cadastrar={cadastrar} contaCriada={contaCriada} avisoAcesso={avisoAcesso} />}

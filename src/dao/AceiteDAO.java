@@ -182,8 +182,11 @@ public final class AceiteDAO {
                 WHERE (SELECT ok FROM validacao) = 1;
                 INSERT INTO aceite_novo SELECT last_insert_rowid() WHERE changes() = 1;
 
-                INSERT INTO itens_aceite (aceite_id, material, quantidade)
-                SELECT a.id, n.material, n.quantidade
+                INSERT INTO itens_aceite (aceite_id, material, quantidade, debitado)
+                SELECT a.id, n.material, n.quantidade, MIN(n.quantidade, COALESCE((
+                    SELECT e.quantidade FROM estoque_doador e
+                    WHERE e.doador_id = %d AND e.material = n.material
+                ), 0))
                 FROM aceite_novo a CROSS JOIN itens_novo n;
 
                 DELETE FROM estoque_doador
@@ -243,6 +246,7 @@ public final class AceiteDAO {
                 solicitacaoId, doadorId, tipo.name(), flagSemEstoque,
                 doadorId,
                 doadorId,
+                doadorId,
                 solicitacaoId,
                 solicitacaoId
         );
@@ -283,6 +287,14 @@ public final class AceiteDAO {
                     ELSE status
                 END
                 WHERE id IN (SELECT aceite_id FROM alvo);
+
+                INSERT INTO estoque_doador (doador_id, material, quantidade)
+                SELECT a.doador_id, ia.material, ia.debitado
+                FROM aceites a JOIN itens_aceite ia ON ia.aceite_id = a.id
+                WHERE a.id IN (SELECT aceite_id FROM alvo) AND a.status = 'CANCELADO' AND ia.debitado > 0
+                ON CONFLICT (doador_id, material) DO UPDATE
+                SET quantidade = quantidade + excluded.quantidade,
+                    atualizado_em = strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ', 'now');
 
                 UPDATE solicitacoes
                 SET status = CASE
@@ -347,27 +359,42 @@ public final class AceiteDAO {
     }
 
     public List<AceiteVO> listarPorSolicitacao(long solicitacaoId) throws IOException {
-        return listarAceites("a.solicitacao_id = " + solicitacaoId);
+        return listarAceites("a.solicitacao_id = " + solicitacaoId, "a.doador_id").stream()
+                .map(AceiteVO.Acompanhamento::aceite).toList();
     }
 
     public List<AceiteVO> listarPorDoador(long doadorId) throws IOException {
-        return listarAceites("a.doador_id = " + doadorId);
+        return listarAceites("a.doador_id = " + doadorId, "s.beneficiario_id").stream()
+                .map(AceiteVO.Acompanhamento::aceite).toList();
     }
 
-    private List<AceiteVO> listarAceites(String where) throws IOException {
+    /** Aceites feitos pelo doador, com os dados do beneficiário de cada pedido. */
+    public List<AceiteVO.Acompanhamento> acompanharComoDoador(long doadorId) throws IOException {
+        return listarAceites("a.doador_id = " + doadorId, "s.beneficiario_id");
+    }
+
+    /** Aceites recebidos pelos pedidos do beneficiário, com os dados de cada doador. */
+    public List<AceiteVO.Acompanhamento> acompanharComoBeneficiario(long beneficiarioId) throws IOException {
+        return listarAceites("s.beneficiario_id = " + beneficiarioId, "a.doador_id");
+    }
+
+    private List<AceiteVO.Acompanhamento> listarAceites(String where, String contraparte) throws IOException {
         String sql = """
                 SELECT a.id, a.solicitacao_id, a.doador_id, hex(c.nome_completo),
                        a.tipo, a.status, a.confirmacao_doador, a.confirmacao_beneficiario,
                        a.confirmou_sem_estoque, hex(a.criado_em),
-                       hex(ia.material), ia.quantidade
+                       hex(ia.material), ia.quantidade,
+                       hex(o.nome_completo), hex(o.telefone), hex(COALESCE(o.email, ''))
                 FROM aceites a
+                JOIN solicitacoes s ON s.id = a.solicitacao_id
                 JOIN contas c ON c.id = a.doador_id
+                JOIN contas o ON o.id = %s
                 JOIN itens_aceite ia ON ia.aceite_id = a.id
                 WHERE %s
                 ORDER BY a.id DESC, ia.rowid;
-                """.formatted(where);
+                """.formatted(contraparte, where);
 
-        Map<Long, AceiteVO> mapa = new LinkedHashMap<>();
+        Map<Long, AceiteVO.Acompanhamento> mapa = new LinkedHashMap<>();
         Map<Long, List<ItemSolicitacao>> itensPorAceite = new LinkedHashMap<>();
 
         for (String linha : sqlite.executar(sql).lines().toList()) {
@@ -376,7 +403,7 @@ public final class AceiteDAO {
             long id = Long.parseLong(p[0]);
             itensPorAceite.computeIfAbsent(id, k -> new ArrayList<>())
                     .add(new ItemSolicitacao(AdaptadorSqlite.decodificarTexto(p[10]), Integer.parseInt(p[11])));
-            mapa.putIfAbsent(id, new AceiteVO(
+            mapa.putIfAbsent(id, new AceiteVO.Acompanhamento(new AceiteVO(
                     id,
                     Long.parseLong(p[1]),
                     Long.parseLong(p[2]),
@@ -388,7 +415,11 @@ public final class AceiteDAO {
                     "1".equals(p[8]),
                     AdaptadorSqlite.decodificarTexto(p[9]),
                     itensPorAceite.get(id)
-            ));
+            ), new AceiteVO.Contato(
+                    AdaptadorSqlite.decodificarTexto(p[12]),
+                    AdaptadorSqlite.decodificarTexto(p[13]),
+                    AdaptadorSqlite.decodificarTexto(p[14])
+            )));
         }
 
         return List.copyOf(mapa.values());

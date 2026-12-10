@@ -148,6 +148,17 @@ public final class BancoLocal {
 
                 COMMIT;
                 """.formatted(TABELA_CONTAS.formatted("contas"), STATUS_SOLICITACAO));
+        // Guarda quanto de cada item saiu de fato do estoque, para devolver exatamente isso se o aceite for cancelado.
+        // Aceites antigos sem a coluna: sem a confirmação "sem estoque", o débito foi a quantidade inteira.
+        migrarSeNecessario(sqlite, """
+                SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM pragma_table_info('itens_aceite') WHERE name = 'debitado');
+                """, """
+                BEGIN IMMEDIATE;
+                ALTER TABLE itens_aceite ADD COLUMN debitado INTEGER NOT NULL DEFAULT 0 CHECK (debitado >= 0);
+                UPDATE itens_aceite SET debitado = quantidade
+                WHERE aceite_id IN (SELECT id FROM aceites WHERE confirmou_sem_estoque = 0);
+                COMMIT;
+                """);
         normalizarTelefones(sqlite);
         sqlite.executar("""
                 INSERT OR IGNORE INTO preferencias_avisos (conta_id, telefone, destino, ativo)

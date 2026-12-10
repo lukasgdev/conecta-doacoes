@@ -46,6 +46,12 @@ public record AceiteVO(
             List<ItemSaldo> itens
     ) {}
 
+    /** Dados da outra pessoa do aceite; telefone e e-mail ficam vazios quando não devem ser exibidos. */
+    public record Contato(String nome, String telefone, String email) {}
+
+    /** Um aceite visto por um dos lados: o doador vê o beneficiário e vice-versa. */
+    public record Acompanhamento(AceiteVO aceite, Contato contraparte) {}
+
     public record DecisaoPolitica(
             Intencao intencao,
             boolean aprovado,
