@@ -75,7 +75,7 @@ public final class AceiteWebTeste {
             var preferencias = new AvisoWhatsAppDAO(sqlite);
             var avisos = new AvisoWhatsAppBO(preferencias, relogio);
             var solicitacoes = new SolicitacaoBO(painel);
-            var site = new ContaWeb(contas, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)), painel,
+            var site = new ContaWeb(contas, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
                     solicitacoes, bo, avisos, localidades);
             var rotasBot = new ContaWhatsApp(contas, solicitacoes, avisos, "teste", () -> "");
             servidor.setExecutor(executor);

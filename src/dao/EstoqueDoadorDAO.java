@@ -6,13 +6,14 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class EstoqueDoadorDAO {
+public final class EstoqueDoadorDAO implements EstoqueDAO {
     private final AdaptadorSqlite sqlite;
 
     public EstoqueDoadorDAO(AdaptadorSqlite sqlite) {
         this.sqlite = sqlite;
     }
 
+    @Override
     public boolean adicionar(String emailDoador, ItemEstoqueVO item) throws IOException {
         String sql = """
                 INSERT INTO estoque_doador (doador_id, material, quantidade)
@@ -27,6 +28,7 @@ public final class EstoqueDoadorDAO {
         return "1".equals(sqlite.executar(sql));
     }
 
+    @Override
     public boolean remover(String emailDoador, String material) throws IOException {
         String sql = """
                 DELETE FROM estoque_doador
@@ -37,6 +39,7 @@ public final class EstoqueDoadorDAO {
         return "1".equals(sqlite.executar(sql));
     }
 
+    @Override
     public List<ItemEstoqueVO> listar(String emailDoador) throws IOException {
         String sql = """
                 SELECT hex(estoque.material), estoque.quantidade, estoque.atualizado_em

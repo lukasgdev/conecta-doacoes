@@ -51,7 +51,7 @@ public final class ServidorLocal {
         AceiteBO aceiteBO = new AceiteBO(aceiteDAO);
         AvisoWhatsAppBO avisos = new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqlite));
         ContaWeb contas = new ContaWeb(cadastro, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
-                painel, solicitacoes, aceiteBO, avisos, localidades);
+                solicitacoes, aceiteBO, avisos, localidades);
         int porta = Integer.getInteger("conectadoacoes.porta", 8080);
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", porta), 0);
         servidor.setExecutor(Executors.newFixedThreadPool(16));

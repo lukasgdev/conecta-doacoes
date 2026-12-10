@@ -13,7 +13,7 @@ public final class Solicitacao {
 
     public void adicionarItem(String material, int quantidade) {
         if (confirmada) {
-            throw new IllegalStateException("A solicitação já foi confirmada.");
+            throw new ExcecaoSolicitacaoConfirmada();
         }
         itens.add(new ItemSolicitacao(material, quantidade));
     }

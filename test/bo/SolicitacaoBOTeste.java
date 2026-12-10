@@ -67,6 +67,15 @@ public class SolicitacaoBOTeste {
     }
 
     @Test
+    public void naoDeveAdicionarItemDepoisDeConfirmar() throws IOException {
+        Solicitacao pedido = new Solicitacao();
+        solicitacaoBO.adicionarItem(pedido, "Caderno", 1);
+        solicitacaoBO.confirmar(beneficiarioId, pedido, null);
+
+        assertThrows(ExcecaoSolicitacaoConfirmada.class, () -> solicitacaoBO.adicionarItem(pedido, "Lápis", 1));
+    }
+
+    @Test
     public void naoDeveConfirmarSolicitacaoVazia() {
         Solicitacao pedido = new Solicitacao();
 
@@ -78,7 +87,7 @@ public class SolicitacaoBOTeste {
     public void naoDeveAdicionarMaterialForaDaLista() {
         Solicitacao pedido = new Solicitacao();
 
-        assertThrows(IllegalArgumentException.class, () -> solicitacaoBO.adicionarItem(pedido, "Mochila", 1));
+        assertThrows(ExcecaoItemInvalido.class, () -> solicitacaoBO.adicionarItem(pedido, "Mochila", 1));
         assertTrue(pedido.itens().isEmpty());
     }
 
@@ -86,7 +95,7 @@ public class SolicitacaoBOTeste {
     public void naoDeveAdicionarQuantidadeZero() {
         Solicitacao pedido = new Solicitacao();
 
-        assertThrows(IllegalArgumentException.class, () -> solicitacaoBO.adicionarItem(pedido, "Caderno", 0));
+        assertThrows(ExcecaoItemInvalido.class, () -> solicitacaoBO.adicionarItem(pedido, "Caderno", 0));
     }
 
     @Test
@@ -95,7 +104,7 @@ public class SolicitacaoBOTeste {
         Solicitacao pedido = new Solicitacao();
         solicitacaoBO.adicionarItem(pedido, "Caderno", 1);
 
-        assertThrows(IllegalArgumentException.class, () -> solicitacaoBO.confirmar(doador, pedido, null));
+        assertThrows(ExcecaoBeneficiarioInvalido.class, () -> solicitacaoBO.confirmar(doador, pedido, null));
     }
 
     @Test

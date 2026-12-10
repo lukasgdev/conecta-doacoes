@@ -294,7 +294,7 @@ public final class ContaBO {
             case "municipio" -> municipioOficial(estado, valor).isEmpty()
                     ? "Informe um município correspondente à UF." : null;
             case "receberAvisos" -> !valor.equals("true") && !valor.equals("false") ? "Responda Sim ou Não." : null;
-            default -> throw new IllegalArgumentException("Campo de cadastro inválido.");
+            default -> throw new ExcecaoCadastroInvalido(List.of("Campo de cadastro inválido."));
         };
     }
 

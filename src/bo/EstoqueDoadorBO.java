@@ -1,6 +1,6 @@
 package bo;
 
-import dao.EstoqueDoadorDAO;
+import dao.EstoqueDAO;
 import vo.ItemEstoqueVO;
 
 import java.io.IOException;
@@ -8,9 +8,9 @@ import java.util.List;
 
 public final class EstoqueDoadorBO {
     public static final List<String> MATERIAIS = List.of("Caderno", "Lápis", "Borracha", "Régua", "Caneta");
-    private final EstoqueDoadorDAO estoque;
+    private final EstoqueDAO estoque;
 
-    public EstoqueDoadorBO(EstoqueDoadorDAO estoque) {
+    public EstoqueDoadorBO(EstoqueDAO estoque) {
         this.estoque = estoque;
     }
 

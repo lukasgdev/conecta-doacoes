@@ -325,7 +325,7 @@ public final class CadastroWhatsAppTeste {
             throws IOException, InterruptedException {
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         PainelDoacoesDAO painel = new PainelDoacoesDAO(sqlite);
-        ContaWeb site = new ContaWeb(contas, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)), painel,
+        ContaWeb site = new ContaWeb(contas, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
                 new SolicitacaoBO(painel), new AceiteBO(new AceiteDAO(sqlite)), new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqlite)),
                 Map.of("AL", List.of("Maceió")));
         servidor.createContext("/", site::atender);

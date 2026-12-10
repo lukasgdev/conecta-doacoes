@@ -229,8 +229,11 @@ public final class AceiteBO {
                 for (int i = 0; i < participantes.size(); i++) {
                     participantes.get(i).futuro.complete(resultados.get(i));
                 }
-            } catch (Throwable t) {
-                participantes.forEach(p -> p.futuro.completeExceptionally(t));
+            } catch (IOException | RuntimeException erro) {
+                participantes.forEach(p -> p.futuro.completeExceptionally(erro));
+            } finally {
+                IOException naoProcessado = new IOException("O lote de aceites não foi processado.");
+                participantes.forEach(p -> p.futuro.completeExceptionally(naoProcessado));
             }
         }
 

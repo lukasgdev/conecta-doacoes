@@ -1,6 +1,7 @@
 package bo;
 
-import dao.PainelDoacoesDAO;
+import dao.SolicitacaoDAO;
+import vo.LinhaPainelVO;
 import vo.MaterialDisponivelVO;
 import vo.SolicitacaoResumoVO;
 
@@ -8,15 +9,15 @@ import java.io.IOException;
 import java.util.List;
 
 public final class SolicitacaoBO {
-    private final PainelDoacoesDAO painel;
+    private final SolicitacaoDAO painel;
 
-    public SolicitacaoBO(PainelDoacoesDAO painel) {
+    public SolicitacaoBO(SolicitacaoDAO painel) {
         this.painel = painel;
     }
 
     public void adicionarItem(Solicitacao pedido, String material, int quantidade) {
         if (!EstoqueDoadorBO.MATERIAIS.contains(material)) {
-            throw new IllegalArgumentException("Selecione um material da lista.");
+            throw new ExcecaoItemInvalido("Selecione um material da lista.");
         }
         pedido.adicionarItem(material, quantidade);
     }
@@ -24,7 +25,7 @@ public final class SolicitacaoBO {
     public long confirmar(long beneficiarioId, Solicitacao pedido, String confirmacao) throws IOException {
         if (pedido.itens().isEmpty()) throw new ExcecaoSolicitacaoVazia();
         long id = painel.publicar(beneficiarioId, pedido.itens(), confirmacao);
-        if (id == 0) throw new IllegalArgumentException("Beneficiário inválido.");
+        if (id == 0) throw new ExcecaoBeneficiarioInvalido();
         pedido.confirmar();
         return id;
     }
@@ -41,5 +42,17 @@ public final class SolicitacaoBO {
 
     public List<SolicitacaoResumoVO> listar(long beneficiarioId) throws IOException {
         return painel.listarDoBeneficiario(beneficiarioId);
+    }
+
+    public List<LinhaPainelVO> materiaisOferecidos() throws IOException {
+        return painel.disponiveis();
+    }
+
+    public List<LinhaPainelVO> materiaisSolicitados() throws IOException {
+        return painel.solicitados();
+    }
+
+    public List<LinhaPainelVO> saldoParaAceite() throws IOException {
+        return painel.saldoParaAceite();
     }
 }

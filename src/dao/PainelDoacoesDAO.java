@@ -2,6 +2,7 @@ package dao;
 
 import bo.ItemSolicitacao;
 import bo.StatusSolicitacao;
+import vo.LinhaPainelVO;
 import vo.MaterialDisponivelVO;
 import vo.SolicitacaoResumoVO;
 import java.io.IOException;
@@ -11,15 +12,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-public final class PainelDoacoesDAO {
-    public record Linha(String nome, String material, int quantidade, String pedido, String criadoEm) {}
-
+public final class PainelDoacoesDAO implements SolicitacaoDAO {
     private final AdaptadorSqlite sqlite;
 
     public PainelDoacoesDAO(AdaptadorSqlite sqlite) {
         this.sqlite = sqlite;
     }
 
+    @Override
     public long publicar(long beneficiarioId, List<ItemSolicitacao> itens, String confirmacao) throws IOException {
         String valores = itens.stream().map(item -> "(" + AdaptadorSqlite.literalTexto(item.material())
                 + ", " + item.quantidade() + ")").collect(Collectors.joining(", "));
@@ -46,6 +46,7 @@ public final class PainelDoacoesDAO {
         return Long.parseLong(sqlite.executar(inserir + resultado + "\nCOMMIT;"));
     }
 
+    @Override
     public boolean excluir(long beneficiarioId, long solicitacaoId) throws IOException {
         String sql = """
                 BEGIN IMMEDIATE;
@@ -62,6 +63,7 @@ public final class PainelDoacoesDAO {
         return "1".equals(sqlite.executar(sql));
     }
 
+    @Override
     public List<MaterialDisponivelVO> totaisDisponiveis() throws IOException {
         String sql = """
                 SELECT hex(material), SUM(quantidade) AS total FROM estoque_doador
@@ -76,6 +78,7 @@ public final class PainelDoacoesDAO {
         return materiais;
     }
 
+    @Override
     public List<SolicitacaoResumoVO> listarDoBeneficiario(long beneficiarioId) throws IOException {
         String sql = """
                 SELECT s.id, s.status,
@@ -100,7 +103,8 @@ public final class PainelDoacoesDAO {
                 statusPorPedido.get(pedido.getKey()), podeExcluirPorPedido.get(pedido.getKey()))).toList();
     }
 
-    public List<Linha> disponiveis() throws IOException {
+    @Override
+    public List<LinhaPainelVO> disponiveis() throws IOException {
         return consultar("""
                 SELECT hex(c.nome_completo), hex(e.material), e.quantidade, '', ''
                 FROM estoque_doador e JOIN contas c ON c.id = e.doador_id
@@ -108,7 +112,8 @@ public final class PainelDoacoesDAO {
                 """);
     }
 
-    public List<Linha> solicitados() throws IOException {
+    @Override
+    public List<LinhaPainelVO> solicitados() throws IOException {
         return consultar("""
                 SELECT hex(c.nome_completo), hex(i.material), i.quantidade, s.id, s.criado_em
                 FROM solicitacoes s JOIN contas c ON c.id = s.beneficiario_id
@@ -117,7 +122,8 @@ public final class PainelDoacoesDAO {
                 """);
     }
 
-    public List<Linha> saldoParaAceite() throws IOException {
+    @Override
+    public List<LinhaPainelVO> saldoParaAceite() throws IOException {
         return consultar("""
                 WITH saldos AS (
                     SELECT c.nome_completo, i.material, s.id, s.criado_em, i.rowid AS ordem,
@@ -135,11 +141,11 @@ public final class PainelDoacoesDAO {
                 """);
     }
 
-    private List<Linha> consultar(String sql) throws IOException {
-        List<Linha> linhas = new ArrayList<>();
+    private List<LinhaPainelVO> consultar(String sql) throws IOException {
+        List<LinhaPainelVO> linhas = new ArrayList<>();
         for (String linha : sqlite.executar(sql).lines().toList()) {
             String[] partes = linha.split("[|]", -1);
-            linhas.add(new Linha(AdaptadorSqlite.decodificarTexto(partes[0]),
+            linhas.add(new LinhaPainelVO(AdaptadorSqlite.decodificarTexto(partes[0]),
                     AdaptadorSqlite.decodificarTexto(partes[1]), Integer.parseInt(partes[2]), partes[3], partes[4]));
         }
         return linhas;

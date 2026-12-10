@@ -10,7 +10,6 @@ import bo.Solicitacao;
 import bo.SolicitacaoBO;
 import bo.StatusSolicitacao;
 import bo.TipoAceite;
-import dao.PainelDoacoesDAO;
 import bo.Conta;
 import bo.TipoConta;
 import bo.EstoqueDoadorBO;
@@ -21,6 +20,7 @@ import vo.AcessoVO;
 import vo.AceiteVO;
 import vo.CadastroContaVO;
 import vo.ItemEstoqueVO;
+import vo.LinhaPainelVO;
 import vo.SolicitacaoResumoVO;
 
 import java.io.IOException;
@@ -56,7 +56,6 @@ final class ContaWeb {
             Map.entry("/api/whatsapp/avisos", "GET, POST"));
     private final Map<String, List<String>> localidades;
     private final String gruposMunicipios;
-    private final PainelDoacoesDAO painel;
     private final ContaBO contas;
     private final EstoqueDoadorBO estoque;
     private final SolicitacaoBO solicitacoes;
@@ -65,7 +64,7 @@ final class ContaWeb {
     private final Map<String, String> paginas;
     private final Map<String, Sessao> sessoes = new ConcurrentHashMap<>();
 
-    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, PainelDoacoesDAO painel, SolicitacaoBO solicitacoes,
+    ContaWeb(ContaBO contas, EstoqueDoadorBO estoque, SolicitacaoBO solicitacoes,
              AceiteBO aceites, AvisoWhatsAppBO avisos, Map<String, List<String>> localidades) throws IOException {
         this.localidades = localidades;
         StringBuilder grupos = new StringBuilder();
@@ -75,7 +74,6 @@ final class ContaWeb {
             grupos.append("</optgroup>");
         });
         gruposMunicipios = grupos.toString();
-        this.painel = painel;
         this.contas = contas;
         this.estoque = estoque;
         this.solicitacoes = solicitacoes;
@@ -396,7 +394,7 @@ final class ContaWeb {
     private List<Map<String, Object>> pedidosFrontend() throws IOException {
         record Pedido(String nome, String criadoEm, List<Map<String, Object>> itens) {}
         Map<String, Pedido> pedidos = new LinkedHashMap<>();
-        for (var linha : painel.saldoParaAceite()) {
+        for (var linha : solicitacoes.saldoParaAceite()) {
             Pedido pedido = pedidos.computeIfAbsent(linha.pedido(),
                     id -> new Pedido(linha.nome(), linha.criadoEm(), new ArrayList<>()));
             pedido.itens().add(Map.of("name", linha.material(), "quantity", linha.quantidade()));
@@ -541,7 +539,7 @@ final class ContaWeb {
 
     private void exibirAreaBeneficiario(HttpExchange requisicao, Sessao sessao, String codigo) throws IOException {
         try {
-            String ofertas = linhasPainel(painel.disponiveis());
+            String ofertas = linhasPainel(solicitacoes.materiaisOferecidos());
             exibir(requisicao, "/area-beneficiario", 200, Map.of(
                     "nome", ServidorLocal.escaparHtml(sessao.nomeCompleto()), "ofertas", ofertas,
                     "sem-ofertas", ofertas.isEmpty() ? "" : "hidden", "com-ofertas", ofertas.isEmpty() ? "hidden" : "",
@@ -556,7 +554,7 @@ final class ContaWeb {
         String pedidos;
         List<ItemEstoqueVO> itens;
         try {
-            pedidos = linhasPainel(painel.solicitados());
+            pedidos = linhasPainel(solicitacoes.materiaisSolicitados());
             itens = estoque.listar(sessao.email());
         } catch (IOException excecao) {
             erroFormulario(requisicao, 503, "Não foi possível consultar o estoque. Tente novamente.");
@@ -572,7 +570,7 @@ final class ContaWeb {
                 "com-pedidos", pedidos.isEmpty() ? "hidden" : "", "estoque-vazio", itens.isEmpty() ? "" : "hidden"));
     }
 
-    private String linhasPainel(List<PainelDoacoesDAO.Linha> itens) {
+    private String linhasPainel(List<LinhaPainelVO> itens) {
         StringBuilder linhas = new StringBuilder();
         for (var item : itens) {
             linhas.append("<tr>");

@@ -93,7 +93,7 @@ Se seu banco foi criado antes da inclusão de data e hora no Estoque e nas Solic
 - **View.** O Java serve a interface React de `frontend/`, recebe os dados e controla a sessão local.
 - **VO.** Transporta os campos de cadastro, acesso e estoque.
 - **BO.** Valida os dados, protege a senha, confere as credenciais e valida os materiais e as quantidades. `Usuario` é abstrata e declara `tipo()` e `areaInicial()`. `Conta`, também abstrata, acrescenta o endereço e o hash da senha. `Doador` e `Beneficiario` herdam de `Conta` e sobrescrevem esses métodos, e o site usa `areaInicial()` para abrir a área de cada perfil.
-- **DAO.** Grava contas, saldos por doador e itens de pedidos confirmados. Consulta os materiais disponíveis e as solicitações com os nomes dos respectivos titulares.
+- **DAO.** Grava contas, saldos por doador e itens de pedidos confirmados. Consulta os materiais disponíveis e as solicitações com os nomes dos respectivos titulares. Os BOs dependem das interfaces `ContaDAO`, `EstoqueDAO` e `SolicitacaoDAO`, e a View acessa os dados somente pelos BOs.
 
 **Strategy.** O BO usa a interface `ProtecaoSenha`. A implementação usa PBKDF2 com HMAC-SHA256 e um sal aleatório por conta, com as APIs do JDK.
 

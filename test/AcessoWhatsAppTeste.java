@@ -52,7 +52,7 @@ public final class AcessoWhatsAppTeste {
             var avisos = new AvisoWhatsAppBO(new AvisoWhatsAppDAO(sqlite));
             var bot = new ContaWhatsApp(contas, solicitacoes, avisos, "token-teste", enderecoSite::get);
             var site = new ContaWeb(contas, new EstoqueDoadorBO(new EstoqueDoadorDAO(sqlite)),
-                    painel, solicitacoes, new AceiteBO(new AceiteDAO(sqlite)), avisos, LOCALIDADES);
+                    solicitacoes, new AceiteBO(new AceiteDAO(sqlite)), avisos, LOCALIDADES);
             HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             ExecutorService executor = Executors.newFixedThreadPool(2);
             servidor.setExecutor(executor);
