@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 public final class PainelDoacoesDAO {
-    public record Linha(String nome, String material, int quantidade, String pedido) {}
+    public record Linha(String nome, String material, int quantidade, String pedido, String criadoEm) {}
 
     private final AdaptadorSqlite sqlite;
 
@@ -81,7 +81,7 @@ public final class PainelDoacoesDAO {
 
     public List<Linha> disponiveis() throws IOException {
         return consultar("""
-                SELECT hex(c.nome_completo), hex(e.material), e.quantidade, ''
+                SELECT hex(c.nome_completo), hex(e.material), e.quantidade, '', ''
                 FROM estoque_doador e JOIN contas c ON c.id = e.doador_id
                 WHERE e.quantidade > 0 ORDER BY e.material, c.nome_completo, c.id;
                 """);
@@ -89,7 +89,7 @@ public final class PainelDoacoesDAO {
 
     public List<Linha> solicitados() throws IOException {
         return consultar("""
-                SELECT hex(c.nome_completo), hex(i.material), i.quantidade, s.id
+                SELECT hex(c.nome_completo), hex(i.material), i.quantidade, s.id, s.criado_em
                 FROM solicitacoes s JOIN contas c ON c.id = s.beneficiario_id
                 JOIN itens_solicitacao i ON i.solicitacao_id = s.id
                 ORDER BY s.id DESC, i.rowid;
@@ -99,7 +99,7 @@ public final class PainelDoacoesDAO {
     public List<Linha> saldoParaAceite() throws IOException {
         return consultar("""
                 WITH saldos AS (
-                    SELECT c.nome_completo, i.material, s.id, i.rowid AS ordem,
+                    SELECT c.nome_completo, i.material, s.id, s.criado_em, i.rowid AS ordem,
                            i.quantidade - COALESCE((
                                SELECT SUM(ia.quantidade)
                                FROM aceites a JOIN itens_aceite ia ON ia.aceite_id = a.id
@@ -109,7 +109,7 @@ public final class PainelDoacoesDAO {
                     JOIN itens_solicitacao i ON i.solicitacao_id = s.id
                     WHERE s.status IN ('ABERTA', 'PARCIALMENTE_RESERVADA')
                 )
-                SELECT hex(nome_completo), hex(material), restante, id
+                SELECT hex(nome_completo), hex(material), restante, id, criado_em
                 FROM saldos WHERE restante > 0 ORDER BY id DESC, ordem;
                 """);
     }
@@ -119,7 +119,7 @@ public final class PainelDoacoesDAO {
         for (String linha : sqlite.executar(sql).lines().toList()) {
             String[] partes = linha.split("[|]", -1);
             linhas.add(new Linha(AdaptadorSqlite.decodificarTexto(partes[0]),
-                    AdaptadorSqlite.decodificarTexto(partes[1]), Integer.parseInt(partes[2]), partes[3]));
+                    AdaptadorSqlite.decodificarTexto(partes[1]), Integer.parseInt(partes[2]), partes[3], partes[4]));
         }
         return linhas;
     }

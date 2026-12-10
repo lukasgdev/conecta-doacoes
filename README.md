@@ -60,7 +60,7 @@ O cadastro pelo site exige um e-mail único. Na tela **Entrar**, informe o e-mai
 - **Doador.** Em **Estoque**, use **Adicionar material** para somar unidades ao seu saldo. Em **Solicitações**, consulte os pedidos por solicitante e abra **Ver materiais** para ver as quantidades.
 - **Beneficiário.** O **Catálogo** soma as quantidades disponíveis de todos os doadores. Adicione os materiais ao **Carrinho**, ajuste as quantidades e confirme o pedido. A confirmação não reserva nem desconta unidades.
 
-A interface do doador exibe um traço no campo de horário. Na página **Solicitações**, o botão **Assumir** permite reservar todos os materiais de um pedido aberto ou escolher parte das quantidades ainda disponíveis. Se o estoque do doador for insuficiente, o site pede confirmação antes de fazer a reserva.
+O **Estoque** mostra a data e a hora da última alteração de cada saldo. **Solicitações** mostra a data e a hora em que o pedido foi criado. As duas telas usam o horário de Fortaleza. O botão **Assumir** permite reservar todos os materiais de um pedido aberto ou escolher parte das quantidades ainda disponíveis. Se o estoque do doador for insuficiente, o site pede confirmação antes de fazer a reserva.
 
 ### Testar os avisos de aceite
 
@@ -75,6 +75,8 @@ Quem já autorizou os avisos no bot pode continuar usando essa preferência. O b
 O site e o chatbot usam `dados-locais/conecta-doacoes.sqlite`. O Java cria o arquivo e as tabelas na primeira execução. Ao abrir um banco antigo, aplica internamente as migrações de e-mail opcional e de status das solicitações, preservando contas, estoque, solicitações e vínculos com o WhatsApp.
 
 Para começar com um banco vazio, encerre o projeto, apague apenas `dados-locais/conecta-doacoes.sqlite` e inicie novamente. A sessão e os rascunhos do chatbot ficam em `dados-locais/whatsapp/`. No site, o carrinho fica na aba do beneficiário até a confirmação do pedido ou a saída da conta.
+
+Se seu banco foi criado antes da inclusão de data e hora no Estoque e nas Solicitações, encerre o projeto e renomeie `dados-locais/conecta-doacoes.sqlite` para guardar uma cópia. Na próxima execução, o Java cria um banco vazio com as novas colunas.
 
 ## Camadas e padrões
 

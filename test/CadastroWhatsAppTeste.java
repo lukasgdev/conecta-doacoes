@@ -99,7 +99,8 @@ public final class CadastroWhatsAppTeste {
             solicitacoes.adicionarItem(pedido, "Caderno", 3);
             long idPedido = solicitacoes.confirmar(idConta, pedido, "banco-local-teste");
             sqlite.executar("""
-                    INSERT INTO estoque_doador SELECT id, 'Caderno', 20 FROM contas WHERE email = 'doador@example.com';
+                    INSERT INTO estoque_doador (doador_id, material, quantidade)
+                    SELECT id, 'Caderno', 20 FROM contas WHERE email = 'doador@example.com';
                     """);
             simularBancoAnterior(sqlite);
             sqlite.executar("DELETE FROM preferencias_avisos;");
@@ -274,8 +275,10 @@ public final class CadastroWhatsAppTeste {
                                               AdaptadorSqlite sqlite, String conversa)
             throws IOException, InterruptedException {
         sqlite.executar("""
-                INSERT INTO estoque_doador SELECT id, 'Caderno', 20 FROM contas WHERE email = 'site@example.com';
-                INSERT INTO estoque_doador SELECT id, 'Caneta', 5 FROM contas WHERE email = 'site@example.com';
+                INSERT INTO estoque_doador (doador_id, material, quantidade)
+                SELECT id, 'Caderno', 20 FROM contas WHERE email = 'site@example.com';
+                INSERT INTO estoque_doador (doador_id, material, quantidade)
+                SELECT id, 'Caneta', 5 FROM contas WHERE email = 'site@example.com';
                 """);
         exigir(requisitar(servidor, cliente, "/catalogo", conversa, "token-teste").body()
                 .equals("Caderno|20\nCaneta|5"));
@@ -284,9 +287,12 @@ public final class CadastroWhatsAppTeste {
         String formulario = conversa + "&quantidadeItens=2&confirmacao=ae31e8bb-105d-41ac-ac80-60195ae51761"
                 + "&material0=Caderno&quantidade0=3&material1=Caneta&quantidade1=2";
         var primeira = requisitar(servidor, cliente, "/solicitacao", formulario, "token-teste");
+        String criadoEm = sqlite.executar("SELECT criado_em FROM solicitacoes;");
         var repetida = requisitar(servidor, cliente, "/solicitacao", formulario, "token-teste");
         exigir(primeira.statusCode() == 200 && primeira.body().equals(repetida.body()));
         exigir("1".equals(sqlite.executar("SELECT COUNT(*) FROM solicitacoes;")));
+        exigir(criadoEm.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z"));
+        exigir(criadoEm.equals(sqlite.executar("SELECT criado_em FROM solicitacoes;")));
 
         ContaSqliteDAO dao = new ContaSqliteDAO(sqlite);
         long contaId = dao.buscarPorEmail(TipoConta.BENEFICIARIO, "lid@example.com").orElseThrow().id();

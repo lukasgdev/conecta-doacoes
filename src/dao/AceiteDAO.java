@@ -198,7 +198,7 @@ public final class AceiteDAO {
                 UPDATE estoque_doador
                 SET quantidade = quantidade - (
                     SELECT n.quantidade FROM itens_novo n WHERE n.material = estoque_doador.material
-                )
+                ), atualizado_em = strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ', 'now')
                 WHERE doador_id = %d
                   AND EXISTS (SELECT 1 FROM aceite_novo)
                   AND EXISTS (

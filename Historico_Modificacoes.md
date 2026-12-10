@@ -9,7 +9,7 @@
 - Disponibilizou o cadastro, o login e a área do beneficiário na interface web. O estoque ficou restrito ao perfil de doador. [Commit `f3133c9`](https://github.com/lukasgdev/conecta-doacoes/commit/f3133c99c3b2cecb7e954f322e278f21c52d3fa6)
 - Reutilizou o padrão Adapter por meio de `AdaptadorSqlite` e recriou o banco local vazio com a tabela compartilhada. Validou o cadastro, o login e as permissões de estoque em ambiente temporário. [Commit `f3133c9`](https://github.com/lukasgdev/conecta-doacoes/commit/f3133c99c3b2cecb7e954f322e278f21c52d3fa6)
 
-- A interface web passou a usar React e Vite, com componentes do shadcn/ui e do Radix UI e transições do Framer Motion. A camada web em Java passou a servir a interface e a conectá-la às operações existentes de conta, estoque e pedidos.
+- A interface web passou a usar React e Vite, com componentes do shadcn/ui e do Radix UI e transições do Framer Motion. A camada web em Java passou a servir a interface e a conectá-la às operações existentes de conta, estoque e pedidos. [Commit `44db45b`](https://github.com/lukasgdev/conecta-doacoes/commit/44db45b83c53b6b491f5f80058138baa1473638c)
 - A paleta em verde e laranja segue a logomarca em aquarela. A marca foi ajustada para caber na barra lateral. O cabeçalho do Catálogo usa a logomarca, o do Carrinho mostra os elefantes com corações, o do Estoque traz o elefante com a lanterna e o de Solicitações reúne as três ilustrações.
 - Entrar e Criar conta passaram a compartilhar a mesma tela. A logomarca e o texto motivacional ficam ao lado do formulário. O cartão mantém a largura ao alternar entre os dois estados, e a tela de acesso ficou sem cabeçalho superior.
 - O cadastro ganhou máscaras de telefone e CEP. Os seletores de UF e município ficam na mesma linha e têm barra de rolagem. A lista de municípios acompanha a UF selecionada.
@@ -17,7 +17,11 @@
 - O Carrinho substituiu a tela de Solicitar materiais. Cada cartão apresenta a foto, a descrição e a quantidade do material. O beneficiário pode ajustar as quantidades, remover itens e confirmar o pedido.
 - Estoque e Solicitações ficaram em telas separadas. A tabela de Estoque contém descrição, quantidade, data e hora da última atualização. Os filtros de descrição, quantidade e hora permitem pesquisar, marcar várias opções e selecionar todos os valores. As opções marcadas permanecem selecionadas ao mudar a busca.
 - O filtro de data do Estoque permite escolher o início e o fim do período no calendário. Após escolher o início, o verde-claro acompanha o mouse ou as setas do teclado. Ao confirmar a data final, os dias do intervalo são destacados em sequência.
-- A tabela de Solicitações reúne número do pedido, nome do solicitante, link **Ver materiais**, data, hora e ação. O link abre os itens e suas quantidades. A ação **Assumir** aparece com o ícone de uma mão segurando um livro e fica desativada enquanto a atribuição de pedidos estiver indisponível. A interface exibe um traço quando o servidor não fornece data ou hora.
+- A tabela de Solicitações reúne número do pedido, nome do solicitante, link **Ver materiais**, data, hora e ação. O link abre os itens e suas quantidades. Na versão inicial em React, o botão **Assumir** já aparecia com o ícone de uma mão segurando um livro e ficava desativado. A interface exibia um traço quando o servidor não fornecia data ou hora.
+
+- O backend passou a registrar no SQLite a última alteração do saldo de cada material e a criação de cada solicitação. A API envia esses horários em UTC, e as telas de Estoque e Solicitações exibem as datas e horas no horário de Fortaleza. O banco local de testes foi recriado com a estrutura atualizada, sem migração.
+- Quando um aceite reduz o saldo de um material que permanece no Estoque, o sistema atualiza a data e a hora desse saldo. A solicitação conserva sua data e hora de criação.
+- A validação no navegador incluiu a exibição de data e hora nas duas telas, o aceite parcial e os filtros de descrição, quantidade, data e hora do Estoque. Os filtros também foram testados em conjunto e após a limpeza das seleções.
 
 ## Abel Lucas Cavalcante de Melo
 

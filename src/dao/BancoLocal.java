@@ -75,12 +75,14 @@ public final class BancoLocal {
                     doador_id INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
                     material TEXT NOT NULL,
                     quantidade INTEGER NOT NULL CHECK (quantidade BETWEEN 1 AND 2147483647),
+                    atualizado_em TEXT NOT NULL DEFAULT (strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ', 'now')),
                     PRIMARY KEY (doador_id, material)
                 );
 
                 CREATE TABLE IF NOT EXISTS solicitacoes (
                     id INTEGER PRIMARY KEY,
                     beneficiario_id INTEGER NOT NULL REFERENCES contas(id),
+                    criado_em TEXT NOT NULL DEFAULT (strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ', 'now')),
                     %s
                 );
 

@@ -211,7 +211,8 @@ final class ContaWeb {
                         .map(item -> Map.of("name", item.material(), "quantity", item.quantidade())).toList();
             }
             case "/api/estoque" -> estoque.listar(exigirPerfil(sessao, TipoConta.DOADOR).email()).stream()
-                    .map(item -> Map.of("name", item.material(), "quantity", item.quantidade())).toList();
+                    .map(item -> Map.of("name", item.material(), "quantity", item.quantidade(),
+                            "updatedAt", item.atualizadoEm())).toList();
             case "/api/solicitacoes" -> {
                 exigirPerfil(sessao, TipoConta.DOADOR);
                 yield pedidosFrontend();
@@ -367,14 +368,16 @@ final class ContaWeb {
     }
 
     private List<Map<String, Object>> pedidosFrontend() throws IOException {
-        record Pedido(String nome, List<Map<String, Object>> itens) {}
+        record Pedido(String nome, String criadoEm, List<Map<String, Object>> itens) {}
         Map<String, Pedido> pedidos = new LinkedHashMap<>();
         for (var linha : painel.saldoParaAceite()) {
-            Pedido pedido = pedidos.computeIfAbsent(linha.pedido(), id -> new Pedido(linha.nome(), new ArrayList<>()));
+            Pedido pedido = pedidos.computeIfAbsent(linha.pedido(),
+                    id -> new Pedido(linha.nome(), linha.criadoEm(), new ArrayList<>()));
             pedido.itens().add(Map.of("name", linha.material(), "quantity", linha.quantidade()));
         }
         return pedidos.entrySet().stream().map(entrada -> Map.<String, Object>of(
-                "id", entrada.getKey(), "person", entrada.getValue().nome(), "items", entrada.getValue().itens())).toList();
+                "id", entrada.getKey(), "person", entrada.getValue().nome(), "createdAt", entrada.getValue().criadoEm(),
+                "items", entrada.getValue().itens())).toList();
     }
 
     private static Map<String, Object> perfil(Sessao sessao) {
