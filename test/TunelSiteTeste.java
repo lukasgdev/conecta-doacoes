@@ -39,11 +39,16 @@ public final class TunelSiteTeste {
         Process semEndereco = iniciarSimulador("sem-endereco");
         try (TunelSite tunel = new TunelSite(semEndereco, null, url -> indisponivel(), Duration.ofMillis(250))) {
             AtomicInteger inicioBot = new AtomicInteger();
-            ServidorLocal.iniciarWhatsAppQuandoPronto(tunel, url -> inicioBot.incrementAndGet());
+            CompletableFuture<Supplier<String>> enderecoDoBot = new CompletableFuture<>();
+            ServidorLocal.iniciarWhatsAppQuandoPronto(tunel, url -> {
+                inicioBot.incrementAndGet();
+                enderecoDoBot.complete(url);
+            });
             exigir(semEndereco.waitFor(5, TimeUnit.SECONDS));
             exigir(!tunel.pronto().toCompletableFuture().get(5, TimeUnit.SECONDS));
             exigir(tunel.endereco().isEmpty());
-            exigir(inicioBot.get() == 0);
+            exigir(enderecoDoBot.get(5, TimeUnit.SECONDS).get().isEmpty());
+            exigir(inicioBot.get() == 1);
         }
         Process falha = iniciarSimulador("falha");
         try (TunelSite tunel = new TunelSite(falha, null, url -> disponivel(), Duration.ofSeconds(3))) {

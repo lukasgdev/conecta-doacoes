@@ -75,7 +75,10 @@ public final class ServidorLocal {
             if (whatsapp) System.out.println("Aguardando o link HTTPS para iniciar o WhatsApp. O site local já está disponível.");
             var acessoPublico = iniciarTunel(portaSite, tunelTemporario);
             if (acessoPublico.isEmpty()) {
-                if (whatsapp) avisarWhatsAppDesligado();
+                if (whatsapp) {
+                    avisarWhatsAppSemLink();
+                    iniciarWhatsApp(cadastro, solicitacoes, avisos, () -> "");
+                }
                 return;
             }
             TunelSite tunel = acessoPublico.get();
@@ -122,13 +125,13 @@ public final class ServidorLocal {
 
     static void iniciarWhatsAppQuandoPronto(TunelSite tunel, Consumer<Supplier<String>> iniciar) {
         tunel.pronto().thenAccept(pronto -> {
-            if (pronto && !tunel.endereco().isEmpty()) iniciar.accept(tunel::endereco);
-            else avisarWhatsAppDesligado();
+            if (!pronto || tunel.endereco().isEmpty()) avisarWhatsAppSemLink();
+            iniciar.accept(tunel::endereco);
         });
     }
 
-    private static void avisarWhatsAppDesligado() {
-        System.err.println("WhatsApp desligado porque o endereço HTTPS não ficou disponível. "
+    private static void avisarWhatsAppSemLink() {
+        System.err.println("O endereço HTTPS não ficou disponível. O WhatsApp vai iniciar sem os links para o site. "
                 + "O site local continua disponível.");
     }
 
