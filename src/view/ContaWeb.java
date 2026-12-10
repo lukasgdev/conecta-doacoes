@@ -21,6 +21,7 @@ import vo.AcessoVO;
 import vo.AceiteVO;
 import vo.CadastroContaVO;
 import vo.ItemEstoqueVO;
+import vo.SolicitacaoResumoVO;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +51,7 @@ final class ContaWeb {
             Map.entry("/api/estoque", "GET, POST"), Map.entry("/api/solicitacoes", "GET, POST"),
             Map.entry("/api/solicitacoes/detalhe", "GET"), Map.entry("/api/solicitacoes/aceite", "POST"),
             Map.entry("/api/estoque/remover", "POST"), Map.entry("/api/solicitacoes/excluir", "POST"),
+            Map.entry("/api/minhas-solicitacoes", "GET"),
             Map.entry("/api/whatsapp", "POST"), Map.entry("/api/acesso-whatsapp", "POST"),
             Map.entry("/api/whatsapp/avisos", "GET, POST"));
     private final Map<String, List<String>> localidades;
@@ -221,9 +223,23 @@ final class ContaWeb {
             case "/api/solicitacoes/detalhe" ->
                     detalharPedido(exigirPerfil(sessao, TipoConta.DOADOR), requisicao.getRequestURI().getRawQuery());
             case "/api/whatsapp/avisos" -> preferenciaAvisos(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId());
+            case "/api/minhas-solicitacoes" -> minhasSolicitacoes(exigirPerfil(sessao, TipoConta.BENEFICIARIO).contaId());
             default -> throw new FalhaFrontend(404, "Operação inexistente.");
         };
         FrontendWeb.responder(requisicao, 200, dados);
+    }
+
+    private List<Map<String, Object>> minhasSolicitacoes(long beneficiarioId) throws IOException {
+        List<Map<String, Object>> lista = new ArrayList<>();
+        for (SolicitacaoResumoVO pedido : solicitacoes.listar(beneficiarioId)) {
+            List<Map<String, Object>> itens = new ArrayList<>();
+            for (ItemSolicitacao item : pedido.itens()) {
+                itens.add(Map.of("material", item.material(), "quantidade", item.quantidade()));
+            }
+            lista.add(Map.of("id", pedido.id(), "status", pedido.status(), "podeExcluir", pedido.podeExcluir(),
+                    "itens", itens));
+        }
+        return lista;
     }
 
     private void gravarFrontend(HttpExchange requisicao, String caminho, Sessao sessao, Map<String, String> campos)

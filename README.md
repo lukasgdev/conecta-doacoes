@@ -64,8 +64,9 @@ O **Estoque** mostra a data e a hora da última alteração de cada saldo. **Sol
 
 ### Excluir materiais e solicitações
 
-O back-end oferece duas exclusões. As duas usam `POST` com o campo `token` do formulário, como as demais rotas da API.
+O back-end oferece uma listagem e duas exclusões. As exclusões usam `POST` com o campo `token` do formulário, como as demais rotas da API.
 
+- **`GET /api/minhas-solicitacoes`**: lista as solicitações do beneficiário logado, da mais nova para a mais antiga. Cada pedido traz `id`, `status`, `itens` (com `material` e `quantidade`) e `podeExcluir`, que indica se o botão de excluir deve aparecer.
 - **`POST /api/estoque/remover`**: o doador logado envia `material` para remover esse material do próprio estoque.
 - **`POST /api/solicitacoes/excluir`**: o beneficiário logado envia `id` para excluir a própria solicitação. Só é possível excluir pedidos com status **Aguardando aceite** e sem nenhum aceite de doador.
 

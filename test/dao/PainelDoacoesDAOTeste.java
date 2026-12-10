@@ -102,6 +102,22 @@ public class PainelDoacoesDAOTeste {
     }
 
     @Test
+    public void deveInformarQuaisSolicitacoesPodemSerExcluidas() throws IOException {
+        long doador = criarConta(TipoConta.DOADOR, "doador@example.com", "+5582999990026");
+        long comAceite = publicarPedido(beneficiarioId);
+        long semAceite = publicarPedido(beneficiarioId);
+        sqlite.executar("INSERT INTO aceites (solicitacao_id, doador_id, tipo) VALUES (" + comAceite + ", " + doador
+                + ", 'PARCIAL');");
+
+        List<SolicitacaoResumoVO> pedidos = dao.listarDoBeneficiario(beneficiarioId);
+
+        assertEquals(semAceite, pedidos.get(0).id());
+        assertTrue(pedidos.get(0).podeExcluir());
+        assertEquals(comAceite, pedidos.get(1).id());
+        assertFalse(pedidos.get(1).podeExcluir());
+    }
+
+    @Test
     public void naoDeveExcluirSolicitacaoQueJaTemAceite() throws IOException {
         long doador = criarConta(TipoConta.DOADOR, "doador@example.com", "+5582999990025");
         long id = publicarPedido(beneficiarioId);

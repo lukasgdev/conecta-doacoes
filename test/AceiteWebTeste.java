@@ -44,6 +44,8 @@ public final class AceiteWebTeste {
     private static final String PEDIDOS = "/api/solicitacoes";
     private static final String ACEITE = PEDIDOS + "/aceite";
     private static final String AVISOS = "/api/whatsapp/avisos";
+    private static final String MINHAS = "/api/minhas-solicitacoes";
+    private static final String EXCLUIR = PEDIDOS + "/excluir";
 
     public static void main(String[] argumentos) throws Exception {
         var pasta = Files.createTempDirectory("aceite-web-");
@@ -167,6 +169,25 @@ public final class AceiteWebTeste {
             exige(tamanhoLote.get() == 2 && reservas.size() == 1 && reservas.get(0).doadorId() == outroDoador.id(),
                     "As duas intenções entraram no mesmo lote e só o vencedor reservou");
             exige(avisos.proximo().isEmpty(), "Aceites depois de desativar não incluem avisos");
+
+            long livre = publicar(painel, beneficiario.id(), 1);
+            visitante.get(MINHAS, 401);
+            doador.get(MINHAS, 403);
+            String minhas = beneficiaria.get(MINHAS, 200);
+            exige(minhas.contains("\"id\":" + livre) && minhas.contains("\"id\":" + total),
+                    "Beneficiário vê as próprias solicitações");
+            exige(minhas.split("\"podeExcluir\":true", -1).length == 2, "Só o pedido sem aceite pode ser excluído");
+            beneficiaria.post(EXCLUIR, "id=" + total, 400);
+            doador.post(EXCLUIR, "id=" + livre, 403);
+            beneficiaria.post(EXCLUIR, "id=" + livre, 200);
+            exige(!beneficiaria.get(MINHAS, 200).contains("\"id\":" + livre), "Pedido excluído sai da lista");
+            beneficiaria.post(EXCLUIR, "id=" + livre, 400);
+
+            doador.post("/api/estoque", "material=R%C3%A9gua&quantidade=2", 200);
+            beneficiaria.post("/api/estoque/remover", "material=R%C3%A9gua", 403);
+            doador.post("/api/estoque/remover", "material=R%C3%A9gua", 200);
+            exige(!doador.get("/api/estoque", 200).contains("Régua"), "Material removido sai do estoque");
+            doador.post("/api/estoque/remover", "material=R%C3%A9gua", 400);
             System.out.println("Teste do aceite pelo site concluído.");
         } finally {
             servidor.stop(0);

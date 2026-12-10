@@ -78,21 +78,26 @@ public final class PainelDoacoesDAO {
 
     public List<SolicitacaoResumoVO> listarDoBeneficiario(long beneficiarioId) throws IOException {
         String sql = """
-                SELECT s.id, s.status, hex(i.material), i.quantidade FROM solicitacoes s
+                SELECT s.id, s.status,
+                       s.status = 'ABERTA' AND NOT EXISTS (SELECT 1 FROM aceites a WHERE a.solicitacao_id = s.id),
+                       hex(i.material), i.quantidade
+                FROM solicitacoes s
                 JOIN itens_solicitacao i ON i.solicitacao_id = s.id
                 WHERE s.beneficiario_id = %d ORDER BY s.id DESC, i.rowid;
                 """.formatted(beneficiarioId);
         Map<Long, List<ItemSolicitacao>> pedidos = new LinkedHashMap<>();
         Map<Long, String> statusPorPedido = new LinkedHashMap<>();
+        Map<Long, Boolean> podeExcluirPorPedido = new LinkedHashMap<>();
         for (String linha : sqlite.executar(sql).lines().toList()) {
             String[] campos = linha.split("[|]", -1);
             long id = Long.parseLong(campos[0]);
             statusPorPedido.putIfAbsent(id, StatusSolicitacao.valueOf(campos[1]).descricao());
+            podeExcluirPorPedido.putIfAbsent(id, "1".equals(campos[2]));
             pedidos.computeIfAbsent(id, chave -> new ArrayList<>()).add(
-                    new ItemSolicitacao(AdaptadorSqlite.decodificarTexto(campos[2]), Integer.parseInt(campos[3])));
+                    new ItemSolicitacao(AdaptadorSqlite.decodificarTexto(campos[3]), Integer.parseInt(campos[4])));
         }
-        return pedidos.entrySet().stream().map(pedido ->
-                new SolicitacaoResumoVO(pedido.getKey(), pedido.getValue(), statusPorPedido.get(pedido.getKey()))).toList();
+        return pedidos.entrySet().stream().map(pedido -> new SolicitacaoResumoVO(pedido.getKey(), pedido.getValue(),
+                statusPorPedido.get(pedido.getKey()), podeExcluirPorPedido.get(pedido.getKey()))).toList();
     }
 
     public List<Linha> disponiveis() throws IOException {
