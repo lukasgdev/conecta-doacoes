@@ -12,7 +12,7 @@
 
 * Integrou os aceites no servidor e ajustou o fluxo de doações durante o merge no repositório (2026-12-08). [Commit `0ae50ae`](https://github.com/lukasgdev/conecta-doacoes/commit/0ae50ae2fd45c1b3187b39d6768159a7acfdf6cc)
 
-## Allysson Ferreira
+## Allysson  Matheus
 
 * Implementou o cadastro e o login de doadores em Java. O formulário inicial pedia nome completo, e-mail, senha, telefone e endereço. Após a criação da conta, o doador entrava com e-mail e senha para acessar sua área. [Commit `d23db78`](https://github.com/lukasgdev/conecta-doacoes/commit/d23db783c880ed29033612f23297e03f51bb60e1)
 
